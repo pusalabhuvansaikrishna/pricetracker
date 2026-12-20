@@ -1,0 +1,39 @@
+{
+  "timestamp": 1797800000000,
+  "tokensLeft": 87,
+  "refillIn": 41000,
+  "refillRate": 20,
+  "tokensConsumed": 13,
+  "products": [
+    {
+      "asin": "B0TESTASIN",
+      "domainId": 10,
+      "title": "Acme Wireless Earbuds Pro (Black)",
+      "brand": "Acme",
+      "manufacturer": "Acme Audio Pvt Ltd",
+      "productGroup": "Electronics",
+      "images": [{"l": "71abcDEF12L.jpg", "m": "41abcDEF12L.jpg"}],
+      "lastUpdate": 7633000,
+      "stats": {
+        "current": [-1, 199900, -1, -1, 299900],
+        "buyBoxPrice": 199900,
+        "buyBoxShipping": 0,
+        "buyBoxSellerId": "A1SELLERCHEAP",
+        "buyBoxIsFBA": true
+      },
+      "liveOffersOrder": [0, 1, 2, 3, 4],
+      "offers": [
+        {"offerId": 1, "sellerId": "A1SELLERCHEAP", "condition": 1, "isFBA": true, "isPrime": true, "isAmazon": false,
+         "isShippable": true, "lastSeen": 7632990, "offerCSV": [7600000, 209900, 0, 7632990, 199900, 0]},
+        {"offerId": 2, "sellerId": "A2SELLERSHIP", "condition": 1, "isFBA": false, "isPrime": false, "isAmazon": false,
+         "isShippable": true, "lastSeen": 7632980, "offerCSV": [7632980, 195000, 9900]},
+        {"offerId": 3, "sellerId": "AT1AMAZONRETAIL", "condition": 1, "isFBA": true, "isPrime": true, "isAmazon": true,
+         "isShippable": true, "lastSeen": 7632970, "offerCSV": [7632970, 249900, 0]},
+        {"offerId": 4, "sellerId": "A3USEDSELLER", "condition": 4, "isFBA": false, "isAmazon": false,
+         "isShippable": true, "lastSeen": 7632960, "offerCSV": [7632960, 120000, -1]},
+        {"offerId": 5, "sellerId": "A4OOSSELLER", "condition": 1, "isFBA": false, "isAmazon": false,
+         "isShippable": false, "lastSeen": 7632950, "offerCSV": [7632950, 189900, -2]}
+      ]
+    }
+  ]
+}

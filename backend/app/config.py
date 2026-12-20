@@ -1,0 +1,91 @@
+"""Environment-based configuration. Secrets are only ever read from the environment."""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Hard floor enforced everywhere (API validation, service layer, DB CHECK constraint).
+MIN_MONITOR_INTERVAL_SECONDS = 60
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Price Tracker"
+    environment: str = "development"
+    log_level: str = "INFO"
+    log_json: bool = False
+
+    database_url: str = "sqlite:///./data/pricetracker.db"
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    # Scheduler
+    scheduler_enabled: bool = True
+    scheduler_tick_seconds: int = Field(default=5, ge=1, le=60)
+    scheduler_max_workers: int = Field(default=4, ge=1, le=32)
+    scheduler_lease_seconds: int = Field(default=300, ge=60)
+    scheduler_max_backoff_seconds: int = Field(default=3600, ge=60)
+    default_interval_seconds: int = Field(default=900, ge=MIN_MONITOR_INTERVAL_SECONDS)
+    execution_log_retention_days: int = Field(default=90, ge=1)
+
+    # HTTP
+    http_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    http_max_retries: int = Field(default=2, ge=0, le=5)
+    http_user_agent: str = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0 Safari/537.36"
+    )
+    resolve_short_urls: bool = True
+
+    # Amazon
+    amazon_data_source: str = "auto"  # auto | keepa | page
+    keepa_api_key: SecretStr | None = None
+    keepa_offers: int = Field(default=20, ge=20, le=100)
+    keepa_update_hours: int = Field(default=1, ge=0, le=72)
+    amazon_page_min_spacing_seconds: float = Field(default=10.0, ge=1)
+
+    # Myntra
+    myntra_min_spacing_seconds: float = Field(default=3.0, ge=0.5)
+
+    # Email (Gmail SMTP). Never returned by any API.
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_use_starttls: bool = True
+    smtp_timeout_seconds: float = 20.0
+    email_from: str | None = None
+    email_to: str | None = None
+
+    # Public base URL of the frontend (used for links in emails)
+    public_app_url: str = "http://localhost:3000"
+
+    @field_validator("amazon_data_source")
+    @classmethod
+    def _check_source(cls, v: str) -> str:
+        v = v.strip().lower()
+        if v not in {"auto", "keepa", "page"}:
+            raise ValueError("AMAZON_DATA_SOURCE must be auto, keepa or page")
+        return v
+
+    @field_validator("keepa_api_key", "smtp_password", mode="before")
+    @classmethod
+    def _empty_secret_is_none(cls, v):
+        return None if v in ("", None) else v
+
+    @field_validator("smtp_username", "email_from", "email_to", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v):
+        return None if v in ("", None) else v
+
+    @property
+    def email_configured(self) -> bool:
+        return bool(self.smtp_username and self.smtp_password and self.email_from and self.email_to)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

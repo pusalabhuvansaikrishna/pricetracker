@@ -1,0 +1,5 @@
+{"tokensLeft": 83, "refillIn": 40000, "sellers": {
+  "A1SELLERCHEAP": {"sellerId": "A1SELLERCHEAP", "sellerName": "Cheap Electronics Hub"},
+  "A2SELLERSHIP": {"sellerId": "A2SELLERSHIP", "sellerName": "ShipItYourself Store"},
+  "A3USEDSELLER": {"sellerId": "A3USEDSELLER", "sellerName": "Second Life Gadgets"}
+}}
