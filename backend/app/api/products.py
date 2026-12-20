@@ -34,6 +34,7 @@ from app.schemas import (
     UrlIn,
 )
 from app.services import analytics, email_templates, monitoring, registration
+from app.services.alerts import AlertEngine
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -334,6 +335,8 @@ def create_alert(body: AlertIn, product: Product = Depends(get_product), db: Ses
         is_enabled=body.is_enabled, frequency=body.frequency, state={},
     )
     db.add(alert)
+    db.flush()
+    AlertEngine.seed_state(db, product, alert)
     db.flush()
     db.refresh(alert)
     return alert_out(alert)

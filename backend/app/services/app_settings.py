@@ -35,7 +35,7 @@ class FieldSpec:
     name: str
     section: str
     label: str
-    kind: str  # text | email | emails | int | bool | choice | url | secret
+    kind: str  # text | email | emails | int | bool | choice | url | secret | time | timezone
     help: str = ""
     choices: tuple[str, ...] = ()
 
@@ -59,6 +59,12 @@ FIELDS: tuple[FieldSpec, ...] = (
               ("auto", "keepa", "page")),
     FieldSpec("keepa_api_key", "amazon", "Keepa API key", "secret",
               "Needed for all-seller Amazon offers. Each product check uses Keepa tokens."),
+    FieldSpec("daily_summary_enabled", "summary", "Send a daily summary", "bool",
+              "One email a day with what changed on every tracked product."),
+    FieldSpec("daily_summary_time", "summary", "Send at", "time", "24-hour time, in the timezone below."),
+    FieldSpec("daily_summary_timezone", "summary", "Timezone", "timezone", "For example Asia/Kolkata, Europe/London, UTC."),
+    FieldSpec("daily_summary_recipients", "summary", "Summary recipients", "emails",
+              "Comma-separated. Leave empty to use the default recipients."),
     FieldSpec("public_app_url", "general", "App URL", "url", "Base URL used for links in alert emails."),
 )
 FIELD_MAP = {f.name: f for f in FIELDS}

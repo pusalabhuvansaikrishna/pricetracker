@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Eye, KeyRound, Loader2, Mail, RotateCcw, Save, Send, ShoppingCart, SlidersHorizontal } from "lucide-react";
+import { CalendarClock, CheckCircle2, Eye, KeyRound, Loader2, Mail, RotateCcw, Save, Send, ShoppingCart, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, CardHeader, cx, ErrorNote, Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -12,6 +12,8 @@ type Value = string | number | boolean;
 const SECTIONS = [
   { id: "email", title: "Email alerts", icon: Mail,
     description: "Gmail SMTP. Create an App Password at myaccount.google.com/apppasswords (needs 2-Step Verification)." },
+  { id: "summary", title: "Daily summary", icon: CalendarClock,
+    description: "One email a day listing what changed on every tracked product: drops, increases, unchanged prices and stock changes." },
   { id: "amazon", title: "Amazon data", icon: ShoppingCart,
     description: "Keepa provides every seller's offer for Amazon India. Without it, only the featured offer is tracked." },
   { id: "general", title: "General", icon: SlidersHorizontal, description: "" },
@@ -92,6 +94,7 @@ export default function SettingsPage() {
                 </div>
                 {sec.id === "email" && <TestEmail disabled={dirty} />}
                 {sec.id === "email" && <EmailPreview />}
+                {sec.id === "summary" && <SummaryActions disabled={dirty} />}
                 {sec.id === "amazon" && <TestKeepa typedKey={typeof edits.keepa_api_key === "string" ? edits.keepa_api_key : ""} />}
               </Card>
             );
@@ -167,6 +170,17 @@ function FieldRow({ field: f, edit, disabled, onChange, onReset }: {
           <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} className={inputCls}>
             {f.choices.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
+        ) : f.kind === "time" ? (
+          <input id={id} type="time" value={String(value)} onChange={(e) => onChange(e.target.value)}
+            className={cx(inputCls, "tabular w-36 [color-scheme:dark]")} />
+        ) : f.kind === "timezone" ? (
+          <>
+            <input id={id} list={`${id}-list`} value={String(value)} onChange={(e) => onChange(e.target.value)}
+              spellCheck={false} autoComplete="off" className={inputCls} />
+            <datalist id={`${id}-list`}>
+              {TIMEZONES.map((z) => <option key={z} value={z} />)}
+            </datalist>
+          </>
         ) : f.kind === "secret" ? (
           <div className="relative">
             <KeyRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
@@ -224,6 +238,51 @@ function TestEmail({ disabled }: { disabled: boolean }) {
       </div>
       {disabled && <p className="mt-1.5 text-[11px] text-ink-3">Save your changes first; the test uses the saved settings.</p>}
       {msg && <p className={cx("mt-1.5 text-xs", msg.tone === "ok" ? "text-down" : "text-up")} role="status">{msg.text}</p>}
+    </div>
+  );
+}
+
+const TIMEZONES = ["Asia/Kolkata", "UTC", "Asia/Dubai", "Asia/Singapore", "Europe/London", "Europe/Berlin",
+  "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney"];
+
+function SummaryActions({ disabled }: { disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  async function sendNow() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api.post<{ recipients: string[] }>("/settings/send-summary", {});
+      setMsg({ tone: "ok", text: `Summary for the last 24 hours sent to ${r.recipients.join(", ")}.` });
+    } catch (err) {
+      setMsg({ tone: "err", text: err instanceof ApiError ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-line bg-surface-2/40 px-5 py-4">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={sendNow} disabled={busy || disabled} title={disabled ? "Save your changes first" : undefined}>
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
+          Send summary now
+        </Button>
+        <Button variant="ghost" onClick={() => { setOpen((o) => !o); setNonce((n) => n + 1); }}>
+          <Eye className="size-4" aria-hidden /> {open ? "Hide preview" : "Preview summary"}
+        </Button>
+      </div>
+      <p className="mt-1.5 text-[11px] text-ink-3">
+        Sent once a day at the chosen time. If the app is off then, it is sent as soon as it is running again that day.
+      </p>
+      {msg && <p className={cx("mt-1.5 text-xs", msg.tone === "ok" ? "text-down" : "text-up")} role="status">{msg.text}</p>}
+      {open && (
+        <iframe key={nonce} title="Daily summary preview" src="/api/settings/summary-preview" sandbox="" referrerPolicy="no-referrer"
+          className="mt-3 h-[760px] w-full rounded-lg border border-line bg-bg" />
+      )}
     </div>
   );
 }

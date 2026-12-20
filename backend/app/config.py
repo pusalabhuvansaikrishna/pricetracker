@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     # Default recipients (comma-separated) for products that have no recipients of their own.
     email_to: str | None = None
 
+    # Daily summary email (off by default; usually switched on from the Settings page)
+    daily_summary_enabled: bool = False
+    daily_summary_time: str = "08:00"          # HH:MM, local time in daily_summary_timezone
+    daily_summary_timezone: str = "Asia/Kolkata"
+    daily_summary_recipients: str | None = None  # comma-separated; empty = default recipients (EMAIL_TO)
+
     # Public base URL of the frontend (used for links in emails)
     public_app_url: str = "http://localhost:3000"
 
@@ -78,12 +84,34 @@ class Settings(BaseSettings):
             raise ValueError("AMAZON_DATA_SOURCE must be auto, keepa or page")
         return v
 
+    @field_validator("daily_summary_time")
+    @classmethod
+    def _check_time(cls, v: str) -> str:
+        import re
+
+        v = (v or "").strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
+            raise ValueError("DAILY_SUMMARY_TIME must be HH:MM (24-hour)")
+        return v
+
+    @field_validator("daily_summary_timezone")
+    @classmethod
+    def _check_tz(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        v = (v or "").strip()
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Unknown timezone '{v}' (use a name like Asia/Kolkata)") from exc
+        return v
+
     @field_validator("keepa_api_key", "smtp_password", "settings_encryption_key", mode="before")
     @classmethod
     def _empty_secret_is_none(cls, v):
         return None if v in ("", None) else v
 
-    @field_validator("smtp_username", "email_from", "email_to", mode="before")
+    @field_validator("smtp_username", "email_from", "email_to", "daily_summary_recipients", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         return None if v in ("", None) else v
@@ -96,6 +124,11 @@ class Settings(BaseSettings):
     @property
     def default_recipients(self) -> list[str]:
         return [a.strip() for a in (self.email_to or "").split(",") if a.strip()]
+
+    @property
+    def summary_recipients(self) -> list[str]:
+        own = [a.strip() for a in (self.daily_summary_recipients or "").split(",") if a.strip()]
+        return own or self.default_recipients
 
     @property
     def email_configured(self) -> bool:

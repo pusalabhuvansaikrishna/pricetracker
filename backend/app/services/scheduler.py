@@ -87,9 +87,22 @@ class MonitoringScheduler:
         self._scheduler.add_job(
             self.prune_execution_logs, "interval", hours=24, id="execution-log-retention", replace_existing=True,
         )
+        self._scheduler.add_job(
+            self.daily_summary_tick, "interval", seconds=60, id="daily-summary", replace_existing=True,
+        )
         self._scheduler.start()
         self.started = True
         log.info("monitoring scheduler started instance=%s tick=%ss", self.instance_id, self.settings.scheduler_tick_seconds)
+
+    def daily_summary_tick(self) -> None:
+        if self.alert_engine is None:
+            return
+        try:
+            from app.services import daily_summary
+
+            daily_summary.maybe_send(self.session_factory, self.settings, self.alert_engine.notifier)
+        except Exception:  # noqa: BLE001 - never let the job die
+            log.exception("daily summary job failed")
 
     def shutdown(self) -> None:
         if self._scheduler is not None:

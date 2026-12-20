@@ -325,6 +325,8 @@ function Row({ label, value, sub, title, tone }: { label: string; value: string;
 const ALERT_LABEL: Record<AlertType, string> = {
   target_price: "Price falls to or below",
   percent_drop: "Price drops by",
+  back_in_stock: "Back in stock",
+  out_of_stock: "Goes out of stock",
   cheapest_seller_change: "Cheapest seller changes",
   seller_unavailable: "Seller's offer becomes unavailable",
   seller_available: "Seller's offer becomes available again",
@@ -338,17 +340,47 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
   const [value, setValue] = useState("");
   const [sellerId, setSellerId] = useState<string>("");
   const [frequency, setFrequency] = useState<AlertFrequency>("once");
+  const [stockTarget, setStockTarget] = useState<"product" | "sizes">("product");
+  const [sizeIds, setSizeIds] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const sellers = Array.from(new Map(offers.filter((o) => o.seller_id).map((o) => [o.seller_id!, o.seller_name ?? o.seller_external_id ?? "Seller"])).entries());
   const sellerAlert = type === "seller_available" || type === "seller_unavailable";
   const priceAlert = type === "target_price" || type === "percent_drop";
+  const stockAlert = type === "back_in_stock" || type === "out_of_stock";
+  const bySizes = stockAlert && stockTarget === "sizes" && variants.length > 0;
+  const toggleSize = (id: number) => setSizeIds((ids) => ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     const [s, id] = scope.split(":");
+    if (stockAlert) {
+      if (bySizes && sizeIds.length === 0) {
+        setError("Choose at least one size.");
+        setSaving(false);
+        return;
+      }
+      // One alert per size, so each size is tracked (and emailed) on its own.
+      const targets: (number | null)[] = bySizes ? sizeIds : [null];
+      const failed: string[] = [];
+      for (const vid of targets) {
+        try {
+          await api.post(`/products/${product.id}/alerts`, {
+            alert_type: type, scope: vid ? "variant" : "cheapest", variant_id: vid, frequency,
+          });
+        } catch (err) {
+          const label = variants.find((v) => v.id === vid)?.label;
+          failed.push(`${label ? `Size ${label}: ` : ""}${err instanceof ApiError ? err.message : String(err)}`);
+        }
+      }
+      if (failed.length) setError(failed.join(" · "));
+      setSizeIds([]);
+      setSaving(false);
+      onChange();
+      return;
+    }
     try {
       await api.post(`/products/${product.id}/alerts`, {
         alert_type: type,
@@ -391,7 +423,12 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
                   {a.alert_type === "percent_drop" && <span className="tabular font-medium">{percent(a.drop_percent, false)}</span>}
                 </p>
                 <p className="text-[11px] text-ink-3">
-                  {a.seller_name ? `Seller: ${a.seller_name}` : a.variant_label ? `Size ${a.variant_label}` : humanize(a.scope) + " price"}
+                  {a.seller_name ? `Seller: ${a.seller_name}` : a.variant_label ? `Size ${a.variant_label}`
+                    : a.alert_type === "back_in_stock" || a.alert_type === "out_of_stock"
+                      ? (variants.length ? "Whole product (any size)" : "Product")
+                      : humanize(a.scope) + " price"}
+                  {(a.alert_type === "back_in_stock" || a.alert_type === "out_of_stock") && typeof a.state?.available === "boolean" &&
+                    ` · now ${a.state.available ? "in stock" : "out of stock"}`}
                   {" · "}fired {a.trigger_count}×{a.last_triggered_at && `, last ${relative(a.last_triggered_at)}`}
                   {a.alert_type === "target_price" && a.state?.armed === false && (a.frequency === "once"
                     ? " · condition met (waiting for price to rise above target before re-arming)"
@@ -416,7 +453,7 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
         <p className="mb-4 text-xs text-ink-3">No alerts yet. An alert emails you when its condition becomes true; choose “every hour” or “every day” to keep getting reminders while it stays true.</p>
       )}
 
-      <form onSubmit={create} className="grid gap-3 sm:grid-cols-[1.3fr_0.7fr_1.5fr_1.1fr_auto] sm:items-end">
+      <form onSubmit={create} className="grid gap-3 sm:grid-cols-2 sm:items-end">
         <label className="text-xs text-ink-2">Notify me when
           <select value={type} onChange={(e) => setType(e.target.value as AlertType)} className="mt-1 h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink">
             {Object.entries(ALERT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -439,14 +476,24 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
           </label>
         )}
         {sellerAlert && (
-          <label className="text-xs text-ink-2 sm:col-span-2">Seller
+          <label className="text-xs text-ink-2">Seller
             <select required value={sellerId} onChange={(e) => setSellerId(e.target.value)} className="mt-1 h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink">
               <option value="">Choose a seller…</option>
               {sellers.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
             </select>
           </label>
         )}
-        {type === "cheapest_seller_change" && <div className="sm:col-span-2" />}
+
+        {stockAlert && (
+          <label className="text-xs text-ink-2">For
+            <select value={variants.length ? stockTarget : "product"} disabled={!variants.length}
+              onChange={(e) => setStockTarget(e.target.value as "product" | "sizes")}
+              className="mt-1 h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink disabled:opacity-60">
+              <option value="product">{variants.length ? "Whole product (any size)" : "This product"}</option>
+              {variants.length > 0 && <option value="sizes">Specific sizes…</option>}
+            </select>
+          </label>
+        )}
         <label className="text-xs text-ink-2">Email
           <select value={type === "cheapest_seller_change" ? "once" : frequency} disabled={type === "cheapest_seller_change"}
             onChange={(e) => setFrequency(e.target.value as AlertFrequency)}
@@ -454,8 +501,40 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
             {Object.entries(FREQUENCY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <Button type="submit" variant="primary" disabled={saving}>Add alert</Button>
+        {bySizes && (
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-1.5 text-xs text-ink-2">
+              Sizes — {type === "back_in_stock" ? "pick the ones you want; sold-out sizes are struck through" : "pick the sizes to watch"}
+            </legend>
+            <div className="flex flex-wrap gap-1.5">
+              {variants.map((v) => {
+                const on = sizeIds.includes(v.id);
+                const out = v.is_available === false;
+                return (
+                  <button key={v.id} type="button" onClick={() => toggleSize(v.id)} aria-pressed={on}
+                    title={v.is_available === null ? "Availability unknown" : out ? "Out of stock now" : "In stock now"}
+                    className={cx("tabular rounded-md border px-2.5 py-1 text-xs transition-colors",
+                      on ? "border-[#338ced] bg-[rgb(51_140_237/0.15)] text-ink" : "border-line-strong bg-surface-2 text-ink-2 hover:text-ink")}>
+                    <span className={cx(out && "line-through decoration-ink-3")}>{v.label}</span>
+                    <span className={cx("ml-1.5 text-[10px]", out ? "text-up" : "text-down")}>{v.is_available === null ? "?" : out ? "out" : "in"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+        <Button type="submit" variant="primary" disabled={saving} className="sm:col-span-2 sm:justify-self-end">
+          {bySizes && sizeIds.length > 1 ? `Add ${sizeIds.length} alerts` : "Add alert"}
+        </Button>
       </form>
+      {stockAlert && (
+        <p className="mt-2 text-[11px] text-ink-3">
+          {type === "back_in_stock"
+            ? "Emails you when the size (or, for the whole product, any size) can be bought again. If it is in stock now, you are alerted after it sells out and comes back."
+            : "Emails you when the size (or, for the whole product, every size) sells out."}
+          {product.offer_coverage === "featured_offer_only" && " Amazon without Keepa reports stock only for the featured offer."}
+        </p>
+      )}
       {frequency !== "once" && type !== "cheapest_seller_change" && (
         <p className="mt-2 text-[11px] text-ink-3">
           Reminders are sent on monitoring checks, so they can arrive no more often than the check interval

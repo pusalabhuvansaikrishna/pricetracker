@@ -14,6 +14,9 @@ const TYPE_LABEL: Record<string, string> = {
   cheapest_seller_change: "Cheapest seller changed",
   seller_unavailable: "Seller unavailable",
   seller_available: "Seller available again",
+  back_in_stock: "Back in stock",
+  daily_summary: "Daily summary",
+  out_of_stock: "Out of stock",
 };
 
 const STATUS_TONE = { sent: "down", failed: "up", pending: "neutral", not_configured: "warn" } as const;

@@ -37,7 +37,7 @@ def email_container(container, settings):
 
 def add_alert(c, pid, **kw):
     with c.db.session_factory() as s:
-        a = PriceAlert(product_id=pid, state={}, **kw)
+        a = PriceAlert(product_id=pid, **{"state": {}, **kw})
         s.add(a)
         s.commit()
         return a.id
@@ -410,3 +410,101 @@ def test_smtp_sends_html_alternative(monkeypatch, settings):
     assert msg["To"] == "a@x.com, b@x.com" and msg.get_content_type() == "multipart/alternative"
     assert msg.get_body(("plain",)).get_content().strip() == "Plain"
     assert msg.get_body(("html",)).get_content().strip() == "<p>Rich</p>"
+
+
+# ------------------------------------------------------------------ back in stock / out of stock
+from app.models import ProductVariant  # noqa: E402
+from tests.conftest import myntra_snapshot  # noqa: E402
+from tests.test_tracking_and_stats import MYN_URL  # noqa: E402
+
+M_OUT = {"S": [("1", 259, 5)], "M": [("1", 259, 0), ("2", 299, 0)]}
+M_IN = {"S": [("1", 259, 5)], "M": [("1", 279, 2), ("2", 299, 0)]}
+ALL_OUT = {"S": [("1", 259, 0)], "M": [("1", 259, 0)]}
+
+
+def variant_id(c, pid, label):
+    with c.db.session_factory() as s:
+        return s.scalar(select(ProductVariant.id).where(ProductVariant.product_id == pid, ProductVariant.label == label))
+
+
+def api_alert(c, settings, pid, body):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    with TestClient(create_app(settings, c)) as client:
+        r = client.post(f"/api/products/{pid}/alerts", json=body)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+
+def test_size_back_in_stock(email_container, myntra):
+    c = email_container
+    myntra.push(myntra_snapshot(sizes=M_OUT), myntra_snapshot(sizes=M_OUT), myntra_snapshot(sizes=M_IN),
+                myntra_snapshot(sizes=M_IN))
+    pid, _ = register(c, MYN_URL)
+    m = variant_id(c, pid, "M")
+    add_alert(c, pid, alert_type="back_in_stock", scope="variant", variant_id=m, state={"available": False})
+    check(c, pid)  # still out
+    assert notes(c) == []
+    check(c, pid)  # M restocked
+    check(c, pid)  # still in: no duplicate
+    n = notes(c)
+    assert len(n) == 1 and n[0].alert_type == "back_in_stock" and n[0].variant_label == "M"
+    assert n[0].new_price == Decimal("279.00")
+    assert "Size M back in stock at ₹279.00" in n[0].subject
+    assert "Size M is back in stock" in n[0].body_html
+
+
+def test_new_alert_starts_from_latest_availability(email_container, myntra, settings):
+    """Created while the size is out of stock -> the very next check that sees it in stock fires."""
+    c = email_container
+    myntra.push(myntra_snapshot(sizes=M_OUT), myntra_snapshot(sizes=M_IN))
+    pid, _ = register(c, MYN_URL)
+    a = api_alert(c, settings, pid, {"alert_type": "back_in_stock", "scope": "variant", "variant_id": variant_id(c, pid, "M")})
+    assert a["state"] == {"available": False}
+    check(c, pid)
+    assert len(notes(c)) == 1
+
+
+def test_whole_product_back_in_stock_and_out_of_stock(email_container, myntra, settings):
+    c = email_container
+    myntra.push(myntra_snapshot(sizes=M_IN), myntra_snapshot(sizes=ALL_OUT), myntra_snapshot(sizes=ALL_OUT),
+                myntra_snapshot(sizes=M_OUT))
+    pid, _ = register(c, MYN_URL)
+    api_alert(c, settings, pid, {"alert_type": "out_of_stock", "scope": "cheapest"})
+    api_alert(c, settings, pid, {"alert_type": "back_in_stock", "scope": "cheapest"})
+    check(c, pid)  # every size sold out -> out_of_stock fires
+    check(c, pid)
+    check(c, pid)  # size S available again -> back_in_stock fires
+    n = notes(c)
+    assert [x.alert_type for x in n] == ["out_of_stock", "back_in_stock"]
+    assert n[0].new_price is None and "Product out of stock" in n[0].subject
+    assert "Product back in stock" in n[1].subject
+
+
+def test_back_in_stock_daily_reminder(email_container, myntra):
+    c = email_container
+    myntra.push(myntra_snapshot(sizes=M_OUT), myntra_snapshot(sizes=M_IN), myntra_snapshot(sizes=M_IN))
+    pid, _ = register(c, MYN_URL)
+    aid = add_alert(c, pid, alert_type="back_in_stock", scope="variant", variant_id=variant_id(c, pid, "M"),
+                    frequency="daily", state={"available": False})
+    check(c, pid)
+    age_last_notification(c, aid, timedelta(days=1))
+    check(c, pid)
+    n = notes(c)
+    assert [x.is_reminder for x in n] == [False, True] and "still in stock" in n[1].subject
+
+
+def test_stock_alert_validation(email_container, myntra, settings):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    c = email_container
+    myntra.push(myntra_snapshot(sizes=M_IN))
+    pid, _ = register(c, MYN_URL)
+    with TestClient(create_app(settings, c)) as client:
+        assert client.post(f"/api/products/{pid}/alerts", json={"alert_type": "back_in_stock", "scope": "variant"}).status_code == 422
+        assert client.post(f"/api/products/{pid}/alerts", json={"alert_type": "back_in_stock", "scope": "featured"}).status_code == 422
+        r = client.post(f"/api/products/{pid}/alerts", json={"alert_type": "back_in_stock", "scope": "variant",
+                                                             "variant_id": variant_id(c, pid, "M")})
+        assert r.status_code == 201 and r.json()["state"] == {"available": True}

@@ -210,7 +210,8 @@ export interface Observation {
   variant_label: string | null; offers_count: number | null; eligible_count: number | null;
 }
 
-export type AlertType = "target_price" | "percent_drop" | "cheapest_seller_change" | "seller_unavailable" | "seller_available";
+export type AlertType = "target_price" | "percent_drop" | "cheapest_seller_change" | "seller_unavailable" | "seller_available"
+  | "back_in_stock" | "out_of_stock";
 export type AlertFrequency = "once" | "hourly" | "daily";
 export interface Alert {
   id: number; product_id: number; alert_type: AlertType; scope: "cheapest" | "featured" | "seller" | "variant";
@@ -245,9 +246,9 @@ export interface Dashboard {
 
 export interface SettingField {
   name: string;
-  section: "email" | "amazon" | "general";
+  section: "email" | "summary" | "amazon" | "general";
   label: string;
-  kind: "text" | "email" | "emails" | "int" | "bool" | "choice" | "url" | "secret";
+  kind: "text" | "email" | "emails" | "int" | "bool" | "choice" | "url" | "secret" | "time" | "timezone";
   help: string;
   choices: string[];
   source: "app" | "env" | "default";

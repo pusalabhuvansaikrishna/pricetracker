@@ -13,14 +13,18 @@ Semantics
 - cheapest_seller_change: fires when the seller of the cheapest eligible offer changes.
 - seller_unavailable / seller_available: fires when the monitored seller's offer changes between
   available and unavailable. Absence counts as unavailable only when the source lists all offers.
+- back_in_stock / out_of_stock: the same transition for one size (scope "variant") or for the whole
+  product (scope "cheapest": available = at least one eligible offer in any size).
+  Availability alerts take their starting state from the latest check when they are created, so a
+  restock between creating the alert and the next check is not missed.
 
 Reminder frequency
 - once (default): only the transition above sends an email.
 - hourly / daily: after an alert fires, it stays "active" while its condition still holds, and a
   reminder is sent on a successful check when at least the period has passed since the last email.
   The condition holds while: target_price -> price <= target; percent_drop -> price is still at or
-  below the threshold that fired; seller_unavailable -> offer still unavailable; seller_available ->
-  offer still available. cheapest_seller_change is a one-off event and never sends reminders.
+  below the threshold that fired; seller_unavailable / out_of_stock -> still unavailable;
+  seller_available / back_in_stock -> still available. cheapest_seller_change is a one-off event and never sends reminders.
   An unknown value neither clears the active state nor sends a reminder. Reminders can only be sent
   when a check runs, so the actual cadence is also bounded by the monitoring interval.
 
@@ -54,7 +58,11 @@ from app.services.notifier import EmailNotifier
 
 log = logging.getLogger(__name__)
 
-ALERT_TYPES = ("target_price", "percent_drop", "cheapest_seller_change", "seller_unavailable", "seller_available")
+ALERT_TYPES = ("target_price", "percent_drop", "cheapest_seller_change", "seller_unavailable", "seller_available",
+               "back_in_stock", "out_of_stock")
+BECOMES_AVAILABLE = ("seller_available", "back_in_stock")
+BECOMES_UNAVAILABLE = ("seller_unavailable", "out_of_stock")
+AVAILABILITY_TYPES = BECOMES_AVAILABLE + BECOMES_UNAVAILABLE
 SCOPES = ("cheapest", "featured", "seller", "variant")
 FREQUENCIES = ("once", "hourly", "daily")
 REMINDER_PERIODS = {"hourly": timedelta(hours=1), "daily": timedelta(days=1)}
@@ -186,7 +194,7 @@ class AlertEngine:
                     state["active"] = False
                 elif holds and state.get("active", (alert.trigger_count or 0) > 0) and self._reminder_due(alert, event_at):
                     state["reminders"] = int(state.get("reminders") or 0) + 1
-                    new_price = value.price if alert.alert_type != "seller_unavailable" else None
+                    new_price = value.price if alert.alert_type not in BECOMES_UNAVAILABLE else None
                     nid = self._create_notification(db, product, alert, value, last_price, new_price, event_at,
                                                     reminder=state["reminders"])
             if nid is not None:
@@ -250,16 +258,16 @@ class AlertEngine:
                 return (last_price, value.price)
             return None
 
-        if t in ("seller_unavailable", "seller_available"):
+        if t in AVAILABILITY_TYPES:
             if value.available is None:
                 return None
             prev = state.get("available")
             state["available"] = value.available
             if prev is None:
                 return None  # first observation establishes the baseline
-            if t == "seller_unavailable" and prev and not value.available:
+            if t in BECOMES_UNAVAILABLE and prev and not value.available:
                 return (last_price, None)
-            if t == "seller_available" and not prev and value.available:
+            if t in BECOMES_AVAILABLE and not prev and value.available:
                 return (last_price, value.price)
             return None
         return None
@@ -277,9 +285,9 @@ class AlertEngine:
             if value.price is None or threshold is None:
                 return None
             return value.price <= threshold
-        if t == "seller_unavailable":
+        if t in BECOMES_UNAVAILABLE:
             return None if value.available is None else not value.available
-        if t == "seller_available":
+        if t in BECOMES_AVAILABLE:
             return None if value.available is None else value.available
         return False  # cheapest_seller_change: one-off event
 
@@ -294,6 +302,24 @@ class AlertEngine:
         if last.tzinfo is None:
             last = last.replace(tzinfo=UTC)
         return now - last >= period - REMINDER_GRACE
+
+    @staticmethod
+    def seed_state(db: Session, product: Product, alert: PriceAlert) -> None:
+        """Give a new availability alert its starting state from the latest successful check."""
+        if alert.alert_type not in AVAILABILITY_TYPES:
+            return
+        latest = db.scalar(
+            select(MonitoringExecutionLog.id)
+            .where(MonitoringExecutionLog.product_id == product.id, MonitoringExecutionLog.status == "success")
+            .order_by(MonitoringExecutionLog.started_at.desc(), MonitoringExecutionLog.id.desc()).limit(1)
+        )
+        if latest is None:
+            return
+        obs = list(db.scalars(select(PriceObservation).where(PriceObservation.execution_id == latest)))
+        value = resolve_tracked_value(obs, alert.scope, seller_id=alert.seller_id, variant_id=alert.variant_id,
+                                      full_coverage=product.offer_coverage == COVERAGE_ALL_OFFERS)
+        if value.available is not None:
+            alert.state = {**(alert.state or {}), "available": value.available}
 
     def recipients_for(self, product: Product) -> list[str]:
         return list(product.alert_emails or []) or self.settings.default_recipients
@@ -350,18 +376,24 @@ class AlertEngine:
         "cheapest_seller_change": ("Cheapest seller changed", "info"),
         "seller_unavailable": ("Seller unavailable", "up"),
         "seller_available": ("Seller available again", "down"),
+        "back_in_stock": ("Back in stock", "down"),
+        "out_of_stock": ("Out of stock", "up"),
     }
 
     def _compose(self, db, product, alert, value, previous_price, new_price, diff, pct, event_at, reminder=0):
         """Returns (subject, plain-text body, HTML body)."""
         money = email_templates.money
         seller_name = value.seller_name or (alert.seller.name if alert.seller else None)
+        size = value.variant_label or (alert.variant.label if alert.variant else None)
+        what = f"Size {size}" if alert.scope == "variant" and size else "Product"
         headline = {
             "target_price": f"Target price reached: {money(new_price)} (target {money(alert.target_price)})",
             "percent_drop": f"Price dropped {abs(pct) if pct is not None else alert.drop_percent}%: {money(new_price)}",
             "cheapest_seller_change": f"Cheapest seller is now {value.seller_name or 'unknown'}",
             "seller_unavailable": f"Seller offer unavailable: {seller_name or 'seller'}",
             "seller_available": f"Seller offer available again: {seller_name or 'seller'}",
+            "back_in_stock": f"{what} back in stock" + (f" at {money(new_price)}" if new_price is not None else ""),
+            "out_of_stock": f"{what} out of stock",
         }[alert.alert_type]
         if reminder:
             headline = {
@@ -369,6 +401,8 @@ class AlertEngine:
                 "percent_drop": f"Price is still down: {money(new_price)}",
                 "seller_unavailable": f"Seller offer still unavailable: {seller_name or 'seller'}",
                 "seller_available": f"Seller offer still available: {seller_name or 'seller'}",
+                "back_in_stock": f"{what} still in stock" + (f" at {money(new_price)}" if new_price is not None else ""),
+                "out_of_stock": f"{what} still out of stock",
             }.get(alert.alert_type, headline)
         prefix = "[Price Tracker] Reminder: " if reminder else "[Price Tracker] "
         subject = f"{prefix}{headline} — {product.title[:80]}"
@@ -423,6 +457,8 @@ class AlertEngine:
             "cheapest_seller_change": f"{value.seller_name or 'Another seller'} is now the cheapest",
             "seller_unavailable": f"{who} is {'still ' if reminder else ''}unavailable",
             "seller_available": f"{who} is {'still ' if reminder else ''}available{'' if reminder else ' again'}",
+            "back_in_stock": f"{what} is {'still in stock' if reminder else 'back in stock'}",
+            "out_of_stock": f"{what} is {'still ' if reminder else ''}out of stock",
         }[alert.alert_type]
         intro = {
             "target_price": f"The price is now at or below your target of {money(alert.target_price)}.",
@@ -431,6 +467,10 @@ class AlertEngine:
                                        + (f", replacing {previous_seller}." if previous_seller else ".")),
             "seller_unavailable": f"{seller_name or 'The seller'} no longer has an available offer for this product.",
             "seller_available": f"{seller_name or 'The seller'} has an available offer again.",
+            "back_in_stock": (f"Size {size} can be bought again. Sizes often sell out quickly." if alert.scope == "variant" and size
+                              else "This product can be bought again."),
+            "out_of_stock": (f"Size {size} is no longer available." if alert.scope == "variant" and size
+                             else "No size or offer of this product is available right now."),
         }[alert.alert_type]
         details = []
         if alert.alert_type == "target_price":
@@ -450,7 +490,7 @@ class AlertEngine:
             preheader=f"{headline} — {product.title[:80]}",
             product=email_templates.ProductCard(
                 title=product.title, marketplace=product.marketplace.name, url=product.url,
-                image_url=product.image_url, brand=product.brand, seller=seller_name, variant=value.variant_label,
+                image_url=product.image_url, brand=product.brand, seller=seller_name, variant=size,
             ),
             price=new_price,
             price_label="Price now" if new_price is not None else "Offer",

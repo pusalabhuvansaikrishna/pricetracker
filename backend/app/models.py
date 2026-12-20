@@ -265,7 +265,8 @@ class PriceAlert(Base):
     __tablename__ = "price_alerts"
     __table_args__ = (
         CheckConstraint(
-            "alert_type IN ('target_price','percent_drop','cheapest_seller_change','seller_unavailable','seller_available')",
+            "alert_type IN ('target_price','percent_drop','cheapest_seller_change','seller_unavailable','seller_available',"
+            "'back_in_stock','out_of_stock')",
             name="ck_alert_type",
         ),
         CheckConstraint("frequency IN ('once','hourly','daily')", name="ck_alert_frequency"),

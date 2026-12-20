@@ -184,7 +184,7 @@ export function ProductDetail() {
           <MonitoringPanel product={p} offers={os} variants={vs} onChange={refreshAll} />
         </Card>
         <Card>
-          <CardHeader title="Alerts" description="Emailed once per event, with deduplication" />
+          <CardHeader title="Alerts" description="Price, stock and seller alerts by email" />
           <AlertsPanel product={p} alerts={alerts.data ?? []} offers={os} variants={vs} onChange={() => { void alerts.reload(); void product.reload(); }} />
         </Card>
       </div>

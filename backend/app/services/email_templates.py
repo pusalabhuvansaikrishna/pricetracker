@@ -120,6 +120,7 @@ class EmailContent:
     secondary_cta: tuple[str, str] | None = None
     footnote: str | None = None
     event_at: datetime | None = None
+    extra_rows_html: str = ""  # trusted, pre-escaped <tr> rows inserted before the buttons
 
 
 def _badge(text: str, tone: str) -> str:
@@ -237,6 +238,9 @@ def render_html(c: EmailContent, app_url: str) -> str:
         )
         parts.append(f'<tr><td style="padding:12px 28px 8px;"><table role="presentation" width="100%" cellpadding="0" '
                      f'cellspacing="0" border="0">{rows}</table></td></tr>')
+
+    if c.extra_rows_html:
+        parts.append(c.extra_rows_html)
 
     # ------------------------------------------------------------------ buttons
     buttons = "".join(b for b in [

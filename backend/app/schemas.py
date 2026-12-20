@@ -70,7 +70,8 @@ class MonitorConfigIn(BaseModel):
     target_variant_id: int | None = None
 
 
-AlertType = Literal["target_price", "percent_drop", "cheapest_seller_change", "seller_unavailable", "seller_available"]
+AlertType = Literal["target_price", "percent_drop", "cheapest_seller_change", "seller_unavailable", "seller_available",
+                    "back_in_stock", "out_of_stock"]
 AlertScope = Literal["cheapest", "featured", "seller", "variant"]
 AlertFrequency = Literal["once", "hourly", "daily"]
 
@@ -95,6 +96,11 @@ class AlertIn(BaseModel):
             if self.seller_id is None:
                 raise ValueError("seller_id is required for seller availability alerts")
             self.scope = "seller"
+        if self.alert_type in ("back_in_stock", "out_of_stock"):
+            # whole product (any size / offer) or one size
+            if self.scope not in ("cheapest", "variant"):
+                raise ValueError("stock alerts apply to the whole product (scope 'cheapest') or one size (scope 'variant')")
+            self.seller_id = None
         if self.alert_type == "cheapest_seller_change":
             self.scope = "cheapest"
             self.frequency = "once"  # a one-off event: there is no ongoing condition to remind about

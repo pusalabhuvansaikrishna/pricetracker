@@ -73,6 +73,8 @@ def _clean(name: str, value: Any) -> Any:
         return ", ".join(normalize_emails([v])) if v else ""
     if kind == "emails":
         return ", ".join(normalize_emails([p for p in v.replace(";", ",").split(",")]))
+    if kind in ("time", "timezone"):
+        return v  # format checked by Settings validation on save
     if kind == "url":
         if v and not v.lower().startswith(("http://", "https://")):
             raise ValueError(f"{spec.label}: must start with http:// or https://")
@@ -135,6 +137,36 @@ def email_preview(db: Session = Depends(get_db), c: Container = Depends(get_cont
         db, email_templates.latest_product(db), c.settings.default_recipients, c.settings.public_app_url, example=True)
     # Shown inside a sandboxed iframe; forbid scripts and plugins even if opened directly.
     return HTMLResponse(html, headers={"Content-Security-Policy": "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; frame-ancestors 'self'"})
+
+
+@router.get("/summary-preview", response_class=HTMLResponse)
+def summary_preview(db: Session = Depends(get_db), c: Container = Depends(get_container)):
+    """The daily summary for the last 24 hours, rendered but not sent."""
+    from datetime import UTC, datetime
+
+    from app.services import daily_summary
+
+    since, until = daily_summary.window(db, datetime.now(UTC), from_previous=False)
+    _, _, html = daily_summary.render(daily_summary.build_summary(db, since, until), c.settings)
+    return HTMLResponse(html, headers={"Content-Security-Policy": "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; frame-ancestors 'self'"})
+
+
+@router.post("/send-summary", dependencies=[Depends(external_fetch_limit)])
+def send_summary_now(c: Container = Depends(get_container)):
+    """Send the summary for the last 24 hours right away (does not affect the scheduled one)."""
+    from app.services import daily_summary
+    from app.models import NotificationHistory
+
+    if not c.settings.smtp_configured:
+        raise HTTPException(status_code=409, detail="Fill in SMTP username, password and From address first.")
+    if not c.settings.summary_recipients:
+        raise HTTPException(status_code=409, detail="Set Summary recipients or Default recipients first.")
+    nid = daily_summary.send_summary(c.db.session_factory, c.settings, c.alerts.notifier)
+    with c.db.session_factory() as db:
+        note = db.get(NotificationHistory, nid)
+        if note.status != "sent":
+            raise HTTPException(status_code=502, detail=note.error or "Sending failed")
+        return {"sent": True, "recipients": c.settings.summary_recipients}
 
 
 @router.post("/test-keepa", dependencies=[Depends(external_fetch_limit)])
