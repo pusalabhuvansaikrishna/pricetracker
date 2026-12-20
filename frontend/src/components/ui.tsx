@@ -156,10 +156,17 @@ export function ProductImage({ src, alt, size = 48 }: { src: string | null; alt:
   );
 }
 
+const MARKET_DOT: Record<string, string> = {
+  amazon_in: "bg-series-4",
+  myntra: "bg-series-5",
+  flipkart: "bg-series-1",
+  decathlon_in: "bg-series-2",
+};
+
 export function MarketplaceBadge({ code, name }: { code: string; name: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-      <span className={cx("size-1.5 rounded-full", code === "amazon_in" ? "bg-series-4" : code === "myntra" ? "bg-series-5" : "bg-ink-3")} aria-hidden />
+      <span className={cx("size-1.5 rounded-full", MARKET_DOT[code] ?? "bg-ink-3")} aria-hidden />
       {name}
     </span>
   );

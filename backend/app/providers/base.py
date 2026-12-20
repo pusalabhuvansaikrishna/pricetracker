@@ -190,7 +190,9 @@ class MarketplaceProvider(ABC):
     def canonical_url(self, external_id: str) -> str:
         """Canonical product URL for a stored external id."""
 
-    def identity_for(self, external_id: str) -> ProductIdentity:
+    def identity_for(self, external_id: str, url: str | None = None) -> ProductIdentity:
+        """Identity for a stored product. ``url`` is the saved product URL (used by providers whose
+        external id cannot be turned back into a URL)."""
         return ProductIdentity(marketplace=self.code, external_id=external_id, canonical_url=self.canonical_url(external_id))
 
     @abstractmethod

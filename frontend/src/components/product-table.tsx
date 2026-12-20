@@ -55,7 +55,7 @@ export function ProductTable({ products, onChanged, sort, order, onSort, compact
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink group-hover:underline group-hover:decoration-line-strong group-hover:underline-offset-4">{p.title}</p>
                     <div className="mt-0.5 flex items-center gap-2">
-                      <MarketplaceBadge code={p.marketplace.code} name={p.marketplace.name} />
+                      <MarketplaceBadge code={p.marketplace.code} name={p.store_name || p.marketplace.name} />
                       {p.target_reached && <Badge tone="down">Target reached</Badge>}
                       {p.offer_coverage === "featured_offer_only" && !compact && <Badge tone="warn">Featured offer only</Badge>}
                     </div>

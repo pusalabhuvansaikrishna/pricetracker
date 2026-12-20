@@ -11,6 +11,7 @@ from app.providers.amazon import AmazonIndiaProvider
 from app.providers.http import SafeHttpClient
 from app.providers.myntra import MyntraProvider
 from app.providers.registry import ProviderRegistry
+from app.providers.structured import DecathlonProvider, FlipkartProvider, GenericStoreProvider
 from app.services.alerts import AlertEngine
 from app.services.app_settings import AMAZON_FIELDS, SettingsStore
 from app.services.registration import SnapshotCache
@@ -63,8 +64,11 @@ def build_registry(settings: Settings, http: SafeHttpClient) -> ProviderRegistry
             page_min_spacing=settings.amazon_page_min_spacing_seconds,
         ),
         MyntraProvider(http, min_spacing=settings.myntra_min_spacing_seconds),
+        FlipkartProvider(http),
+        DecathlonProvider(http),
     ]
-    return ProviderRegistry(providers, http, resolve_short_urls=settings.resolve_short_urls)
+    return ProviderRegistry(providers, http, resolve_short_urls=settings.resolve_short_urls,
+                            fallback=GenericStoreProvider(http))
 
 
 def build_container(settings: Settings, *, registry: ProviderRegistry | None = None, database: Database | None = None) -> Container:

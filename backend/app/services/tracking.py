@@ -384,7 +384,7 @@ def run_check(
         if product is None:
             return CheckOutcome(product_id, None, "failed", "not_found", "Product no longer exists", retryable=False)
         provider = registry.get(product.marketplace.code)
-        identity = provider.identity_for(product.external_id)
+        identity = provider.identity_for(product.external_id, product.url)
         data_source = provider.capabilities().data_source
 
     started_at, started_perf = utcnow(), time.perf_counter()

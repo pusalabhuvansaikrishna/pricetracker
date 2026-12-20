@@ -183,6 +183,7 @@ class PriceSummary(BaseModel):
 class ProductOut(BaseModel):
     id: int
     marketplace: MarketplaceOut
+    store_name: str = ""
     external_id: str
     title: str
     brand: str | None
@@ -232,6 +233,7 @@ class VariantPreview(BaseModel):
 
 class PreviewOut(BaseModel):
     marketplace: MarketplaceOut
+    store_name: str = ""
     external_id: str
     canonical_url: str
     title: str

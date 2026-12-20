@@ -116,6 +116,7 @@ def product_out(db: Session, product: Product) -> ProductOut:
     return ProductOut(
         id=product.id,
         marketplace=MarketplaceOut.model_validate(product.marketplace),
+        store_name=product.store_name,
         external_id=product.external_id,
         title=product.title,
         brand=product.brand,
@@ -151,6 +152,7 @@ def preview_out(snap: ProductSnapshot, provider, existing_id: int | None) -> Pre
     caps = snap.capabilities
     return PreviewOut(
         marketplace=MarketplaceOut(code=provider.code, name=provider.name),
+        store_name=str((snap.attributes or {}).get("site_name") or provider.name),
         external_id=snap.identity.external_id,
         canonical_url=snap.url or snap.identity.canonical_url,
         title=snap.title,

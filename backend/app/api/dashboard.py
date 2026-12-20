@@ -14,7 +14,13 @@ from app.schemas import CapabilitiesOut, MarketplaceInfoOut
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
-EXAMPLES = {"amazon_in": "https://www.amazon.in/dp/B0XXXXXXXX", "myntra": "https://www.myntra.com/tshirts/brand/name/12345678/buy"}
+EXAMPLES = {
+    "amazon_in": "https://www.amazon.in/dp/B0XXXXXXXX",
+    "myntra": "https://www.myntra.com/tshirts/brand/name/12345678/buy",
+    "flipkart": "https://www.flipkart.com/some-product/p/itmXXXXXXXXXXXX?pid=XXXXXXXXXXXXXXXX",
+    "decathlon_in": "https://www.decathlon.in/p/8xxxxxx/some-product",
+    "web": "https://shop.example.in/products/some-product",
+}
 
 
 @router.get("/dashboard")

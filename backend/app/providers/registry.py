@@ -79,15 +79,20 @@ class ProviderRegistry:
         providers: list[MarketplaceProvider],
         http: SafeHttpClient | None = None,
         resolve_short_urls: bool = True,
+        fallback: MarketplaceProvider | None = None,
     ):
         self._providers = {p.code: p for p in providers}
+        # Tried last, after dedicated providers and short-link resolution (e.g. "Other store").
+        self._fallback = fallback
         self._http = http
         self._resolve_short = resolve_short_urls
 
     def all(self) -> list[MarketplaceProvider]:
-        return list(self._providers.values())
+        return list(self._providers.values()) + ([self._fallback] if self._fallback else [])
 
     def get(self, code: str) -> MarketplaceProvider:
+        if self._fallback is not None and code == self._fallback.code:
+            return self._fallback
         try:
             return self._providers[code]
         except KeyError as exc:
@@ -125,18 +130,26 @@ class ProviderRegistry:
                 if provider is None:
                     raise UnsupportedMarketplaceError(f"The short link points to an unsupported site ({host}).")
 
+        if provider is None and self._fallback is not None and not _is_other_amazon(host) \
+                and getattr(self._fallback, "accepts", lambda h: True)(host):
+            provider = self._fallback
+
         if provider is None:
-            raise UnsupportedMarketplaceError(_unsupported_message(host, self.all()))
+            raise UnsupportedMarketplaceError(_unsupported_message(host, list(self._providers.values())))
 
         identity = provider.identify(parts)
         return DetectionResult(provider=provider, identity=identity, input_url=input_url, resolved_url=parts.geturl())
+
+
+def _is_other_amazon(host: str) -> bool:
+    bare = host[4:] if host.startswith("www.") else host
+    return any(bare == s or bare.endswith("." + s) for s in OTHER_AMAZON_SUFFIXES)
 
 
 def _unsupported_message(host: str, providers: list[MarketplaceProvider]) -> str:
     supported = ", ".join(p.name for p in providers)
     bare = host[4:] if host.startswith("www.") else host
     if any(bare == s or bare.endswith("." + s) for s in OTHER_AMAZON_SUFFIXES):
-        return f"{host} is not supported — only Amazon India (amazon.in) is supported. Supported: {supported}."
-    if "flipkart" in bare:
-        return f"Flipkart is not supported yet. Supported marketplaces: {supported}."
+        return (f"{host} is not supported — only Amazon India (amazon.in) is supported. "
+                f"Supported: {supported} and other online stores that publish product data.")
     return f"Unsupported marketplace ({host}). Supported marketplaces: {supported}."

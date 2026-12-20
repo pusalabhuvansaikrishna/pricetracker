@@ -182,7 +182,7 @@ def render(s: Summary, settings: Settings) -> tuple[str, str, str]:
         if i.difference:
             change = f"  {'▼' if i.difference < 0 else '▲'} {T.money(abs(i.difference))} ({i.percent:+}%)"
         lines.append(f"- {i.product.title[:90]}")
-        lines.append(f"  {i.product.marketplace.name}: {T.money(i.end_price) if i.end_price is not None else 'unavailable'}"
+        lines.append(f"  {i.product.store_name}: {T.money(i.end_price) if i.end_price is not None else 'unavailable'}"
                      f" (was {T.money(i.start_price)}){change}")
         notes = _notes(i)
         if notes:
@@ -265,7 +265,7 @@ def _row_html(i: ProductChange, base: str) -> str:
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td width="56" valign="top">{img_html}</td>'
         f'<td valign="top" style="padding-right:10px;">'
-        f'<div style="font-size:11px;color:{T.INK_3};">{escape(p.marketplace.name)}</div>'
+        f'<div style="font-size:11px;color:{T.INK_3};">{escape(p.store_name)}</div>'
         f'<div style="font-size:13px;line-height:18px;font-weight:600;color:{T.INK};margin-top:2px;">{title_html}</div>'
         f'<div style="margin-top:6px;">{T._badge(label, tone)}</div>{notes_html}</td>'
         f'<td valign="top" align="right" style="white-space:nowrap;">'

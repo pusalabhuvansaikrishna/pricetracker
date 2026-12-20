@@ -106,6 +106,13 @@ class Product(Base):
         back_populates="product", cascade="all, delete-orphan", passive_deletes=True
     )
 
+    @property
+    def store_name(self) -> str:
+        """Marketplace name, or the shop's own name for "Other store" products (e.g. "PUMA India")."""
+        if self.marketplace.code == "web":
+            return str((self.attributes or {}).get("site_name") or self.marketplace.name)[:100]
+        return self.marketplace.name
+
 
 class ProductVariant(Base):
     __tablename__ = "product_variants"

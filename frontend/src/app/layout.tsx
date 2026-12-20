@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: "Price Tracker",
-  description: "Personal price tracking for Amazon India and Myntra",
+  description: "Personal price tracking for Amazon India, Myntra, Flipkart and other online stores",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

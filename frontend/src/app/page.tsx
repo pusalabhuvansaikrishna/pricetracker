@@ -31,7 +31,7 @@ function MiniList({ items, empty }: { items: Product[]; empty: string }) {
             <ProductImage src={p.image_url} alt="" size={36} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm">{p.title}</p>
-              <p className="text-[11px] text-ink-3">{p.marketplace.name} · {relative(p.summary.last_checked_at)}</p>
+              <p className="text-[11px] text-ink-3">{p.store_name || p.marketplace.name} · {relative(p.summary.last_checked_at)}</p>
             </div>
             <div className="text-right">
               <p className="tabular text-sm font-medium">{money(p.summary.current_price)}</p>

@@ -57,7 +57,6 @@ def test_myntra_detection(reg, url, style):
 @pytest.mark.parametrize(
     "url,fragment",
     [
-        ("https://www.flipkart.com/p/itm123", "Flipkart is not supported"),
         ("https://www.amazon.com/dp/B0TESTASIN", "only Amazon India"),
         ("https://www.amazon.co.uk/dp/B0TESTASIN", "only Amazon India"),
         ("https://example.com/product/1", "Unsupported marketplace"),

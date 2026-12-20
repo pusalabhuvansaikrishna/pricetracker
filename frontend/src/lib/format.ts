@@ -58,7 +58,7 @@ export function availabilityLabel(a: Availability | string): string {
 }
 
 export function marketplaceShort(code: string): string {
-  return { amazon_in: "Amazon.in", myntra: "Myntra" }[code] ?? code;
+  return { amazon_in: "Amazon.in", myntra: "Myntra", flipkart: "Flipkart", decathlon_in: "Decathlon", web: "Other store" }[code] ?? code;
 }
 
 export function humanize(s: string | null | undefined): string {

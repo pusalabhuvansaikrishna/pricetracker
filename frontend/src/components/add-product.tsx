@@ -68,7 +68,7 @@ export function AddProduct({ onAdded }: { onAdded?: (p: Product) => void }) {
             id="product-url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="Paste an Amazon.in or Myntra product link"
+            placeholder="Paste a product link from Amazon.in, Myntra, Flipkart or another store"
             autoComplete="off"
             spellCheck={false}
             className="h-11 w-full rounded-lg border border-line-strong bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-3 focus:border-[#338ced] focus:outline-none"
@@ -80,7 +80,7 @@ export function AddProduct({ onAdded }: { onAdded?: (p: Product) => void }) {
         </Button>
       </form>
       <p className="-mt-1 px-4 pb-3 text-xs text-ink-3">
-        The marketplace is detected from the link. Supported: Amazon India and Myntra.
+        The store is detected from the link. Amazon India, Myntra, Flipkart and Decathlon are built in; most other online shops work too if their product pages publish standard price data. Quick-commerce apps (Blinkit, Zepto, Instamart) can&apos;t be tracked.
       </p>
 
       {error && <div className="px-4 pb-4"><ErrorNote>{error}</ErrorNote></div>}
@@ -92,7 +92,7 @@ export function AddProduct({ onAdded }: { onAdded?: (p: Product) => void }) {
               <ProductImage src={preview.image_url} alt={preview.title} size={88} />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <MarketplaceBadge code={preview.marketplace.code} name={preview.marketplace.name} />
+                  <MarketplaceBadge code={preview.marketplace.code} name={preview.store_name || preview.marketplace.name} />
                   <span className="text-xs text-ink-3">ID {preview.external_id}</span>
                   <Badge tone={preview.capabilities.offer_coverage === "all_offers" ? "info" : "warn"}>
                     {coverageLabel(preview.capabilities.offer_coverage)}

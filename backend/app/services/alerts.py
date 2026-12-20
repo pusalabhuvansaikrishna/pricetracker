@@ -348,7 +348,7 @@ class AlertEngine:
             recipients=", ".join(recipients) or None,
             is_reminder=bool(reminder),
             product_title=product.title[:1000],
-            marketplace=product.marketplace.name,
+            marketplace=product.store_name,
             seller_name=value.seller_name,
             variant_label=value.variant_label,
             previous_price=previous_price,
@@ -417,7 +417,7 @@ class AlertEngine:
                              f"stays true (first alerted {first}). Change the frequency on the product page to stop reminders.")
 
         # ---------------------------------------------------------------- plain text
-        lines = [headline, "", f"Product:      {product.title}", f"Marketplace:  {product.marketplace.name}"]
+        lines = [headline, "", f"Product:      {product.title}", f"Marketplace:  {product.store_name}"]
         if seller_name:
             lines.append(f"Seller:       {seller_name}")
         if previous_seller:
@@ -489,7 +489,7 @@ class AlertEngine:
             intro=intro,
             preheader=f"{headline} — {product.title[:80]}",
             product=email_templates.ProductCard(
-                title=product.title, marketplace=product.marketplace.name, url=product.url,
+                title=product.title, marketplace=product.store_name, url=product.url,
                 image_url=product.image_url, brand=product.brand, seller=seller_name, variant=size,
             ),
             price=new_price,
@@ -499,7 +499,7 @@ class AlertEngine:
             percent=pct,
             facts=facts,
             details=details,
-            primary_cta=(f"View on {product.marketplace.name}", product.url),
+            primary_cta=(f"View on {product.store_name}", product.url),
             secondary_cta=("Price history", details_url),
             footnote=reminder_note,
             event_at=event_at,

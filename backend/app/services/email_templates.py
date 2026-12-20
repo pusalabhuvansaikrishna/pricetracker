@@ -321,19 +321,19 @@ def build_test_email(db: Session, product: Product | None, recipients: list[str]
         intro=("This is how your price alerts will look. The product below is an example from your tracker."
                if example else "Alerts for this product will be sent to these recipients and look like this."),
         preheader=f"Test email — {product.title[:80]}",
-        product=ProductCard(title=product.title, marketplace=product.marketplace.name, url=product.url,
+        product=ProductCard(title=product.title, marketplace=product.store_name, url=product.url,
                             image_url=product.image_url, brand=product.brand),
         price=facts.current, price_label="Lowest price now",
         facts=facts,
         details=[("Recipients", to_text)],
-        primary_cta=(f"View on {product.marketplace.name}", product.url),
+        primary_cta=(f"View on {product.store_name}", product.url),
         secondary_cta=("Price history", details_url),
         event_at=now,
     )
     text = "\n".join([
         "Email alerts are working.", "",
         f"Product:          {product.title}",
-        f"Marketplace:      {product.marketplace.name}",
+        f"Marketplace:      {product.store_name}",
         f"Lowest price now: {money(facts.current)}",
         f"Lowest tracked:   {money(facts.lowest)}",
         f"Highest tracked:  {money(facts.highest)}",
