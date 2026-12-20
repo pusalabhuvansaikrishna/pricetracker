@@ -86,7 +86,9 @@ export default function DashboardPage() {
       {data && !data.email_configured && (
         <p className="flex items-center gap-2 text-xs text-ink-3">
           <Mail className="size-3.5" aria-hidden />
-          Email alerts are not configured. Set SMTP_USERNAME, SMTP_PASSWORD, EMAIL_FROM and EMAIL_TO on the backend.
+          Email alerts are not set up yet.{" "}
+          <Link href="/settings" className="text-ink-2 underline underline-offset-2 hover:text-ink">Open Settings</Link>
+          {" "}to add your Gmail App Password.
         </p>
       )}
 

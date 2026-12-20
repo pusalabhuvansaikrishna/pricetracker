@@ -87,6 +87,8 @@ class Product(Base):
     data_source: Mapped[str] = mapped_column(String(32), nullable=False)
     offer_coverage: Mapped[str] = mapped_column(String(32), nullable=False)
     coverage_note: Mapped[str | None] = mapped_column(Text)
+    # Alert recipients for this product; empty = fall back to the EMAIL_TO env var.
+    alert_emails: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False)
 
@@ -266,6 +268,7 @@ class PriceAlert(Base):
             "alert_type IN ('target_price','percent_drop','cheapest_seller_change','seller_unavailable','seller_available')",
             name="ck_alert_type",
         ),
+        CheckConstraint("frequency IN ('once','hourly','daily')", name="ck_alert_frequency"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -277,6 +280,9 @@ class PriceAlert(Base):
     target_price: Mapped[Decimal | None] = mapped_column(MONEY)
     drop_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2, asdecimal=True))
     is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # once = notify on the transition only; hourly/daily = also remind while the condition stays true
+    frequency: Mapped[str] = mapped_column(String(16), nullable=False, default="once")
+    last_notified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     state: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     trigger_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_triggered_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -286,6 +292,17 @@ class PriceAlert(Base):
     product: Mapped[Product] = relationship(back_populates="alerts")
     seller: Mapped[Seller | None] = relationship(lazy="joined")
     variant: Mapped[ProductVariant | None] = relationship(lazy="joined")
+
+
+class AppSetting(Base):
+    """A setting saved from the Settings page. Overrides the environment value of the same name.
+    Secret values are stored encrypted (Fernet) and never returned by the API."""
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    is_secret: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False)
 
 
 class NotificationHistory(Base):
@@ -299,6 +316,8 @@ class NotificationHistory(Base):
     alert_type: Mapped[str] = mapped_column(String(32), nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False, default="email")
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # pending|sent|failed|not_configured
+    recipients: Mapped[str | None] = mapped_column(Text)  # comma-separated, resolved at creation time
+    is_reminder: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     product_title: Mapped[str] = mapped_column(String(1000), nullable=False)
     marketplace: Mapped[str] = mapped_column(String(100), nullable=False)
     seller_name: Mapped[str | None] = mapped_column(String(500))
@@ -310,6 +329,7 @@ class NotificationHistory(Base):
     product_url: Mapped[str | None] = mapped_column(String(2000))
     subject: Mapped[str] = mapped_column(String(500), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    body_html: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
     event_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)

@@ -1,7 +1,9 @@
 """Application wiring (settings, DB, providers, services). Tests build their own container."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+import threading
+from dataclasses import dataclass, field
 
 from app.config import Settings
 from app.db import Database
@@ -10,6 +12,7 @@ from app.providers.http import SafeHttpClient
 from app.providers.myntra import MyntraProvider
 from app.providers.registry import ProviderRegistry
 from app.services.alerts import AlertEngine
+from app.services.app_settings import AMAZON_FIELDS, SettingsStore
 from app.services.registration import SnapshotCache
 from app.services.scheduler import MonitoringScheduler
 
@@ -23,6 +26,23 @@ class Container:
     alerts: AlertEngine
     scheduler: MonitoringScheduler
     http: SafeHttpClient | None = None
+    config: SettingsStore | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def apply_settings(self, new: Settings) -> None:
+        """Swap in new effective settings at runtime (no restart). Checks already running finish
+        with the configuration they started with."""
+        with self._lock:
+            old = self.settings
+            self.settings = new
+            self.alerts.settings = new
+            if hasattr(self.alerts.notifier, "settings"):
+                self.alerts.notifier.settings = new
+            self.scheduler.settings = new
+            if self.http is not None and any(getattr(old, f) != getattr(new, f) for f in AMAZON_FIELDS):
+                self.registry = build_registry(new, self.http)
+                self.scheduler.registry = self.registry
+                logging.getLogger(__name__).info("Amazon provider reconfigured (source=%s)", new.amazon_data_source)
 
     def close(self) -> None:
         if self.scheduler.started:
@@ -60,4 +80,4 @@ def build_container(settings: Settings, *, registry: ProviderRegistry | None = N
     alerts = AlertEngine(settings)
     scheduler = MonitoringScheduler(db.session_factory, registry, settings, alert_engine=alerts)
     return Container(settings=settings, db=db, registry=registry, cache=SnapshotCache(), alerts=alerts,
-                     scheduler=scheduler, http=http)
+                     scheduler=scheduler, http=http, config=SettingsStore(settings, db.session_factory))

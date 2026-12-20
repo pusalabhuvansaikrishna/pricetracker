@@ -73,3 +73,25 @@ export function fulfilmentLabel(f: string | null): string {
 export function coverageLabel(c: string): string {
   return { all_offers: "All seller offers", featured_offer_only: "Featured offer only", product_price_only: "Product price only" }[c] ?? c;
 }
+
+// Mirrors the backend check (single address, header-safe). The backend remains the authority.
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+/** Split a free-text list (commas, semicolons, spaces or new lines) into addresses. */
+export function parseEmails(text: string): { emails: string[]; invalid: string[] } {
+  const parts = text.split(/[\s,;]+/).map((p) => p.trim()).filter(Boolean);
+  const emails: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  for (const p of parts) {
+    if (!EMAIL_RE.test(p)) invalid.push(p);
+    else if (!seen.has(p.toLowerCase())) { seen.add(p.toLowerCase()); emails.push(p); }
+  }
+  return { emails, invalid };
+}
+
+export const FREQUENCY_LABEL: Record<string, string> = {
+  once: "Once",
+  hourly: "Every hour while true",
+  daily: "Every day while true",
+};

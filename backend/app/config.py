@@ -20,6 +20,12 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/pricetracker.db"
 
+    # Directory for local state (the auto-generated settings encryption key lives here).
+    data_dir: str = "./data"
+    # Optional Fernet key for secrets saved from the Settings page. When unset, a key is generated
+    # once and stored in DATA_DIR/settings.key (keep that directory on a persistent volume).
+    settings_encryption_key: SecretStr | None = None
+
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
     # Scheduler
@@ -58,6 +64,7 @@ class Settings(BaseSettings):
     smtp_use_starttls: bool = True
     smtp_timeout_seconds: float = 20.0
     email_from: str | None = None
+    # Default recipients (comma-separated) for products that have no recipients of their own.
     email_to: str | None = None
 
     # Public base URL of the frontend (used for links in emails)
@@ -71,7 +78,7 @@ class Settings(BaseSettings):
             raise ValueError("AMAZON_DATA_SOURCE must be auto, keepa or page")
         return v
 
-    @field_validator("keepa_api_key", "smtp_password", mode="before")
+    @field_validator("keepa_api_key", "smtp_password", "settings_encryption_key", mode="before")
     @classmethod
     def _empty_secret_is_none(cls, v):
         return None if v in ("", None) else v
@@ -82,8 +89,18 @@ class Settings(BaseSettings):
         return None if v in ("", None) else v
 
     @property
+    def smtp_configured(self) -> bool:
+        """SMTP credentials and sender are present (recipients may come from each product)."""
+        return bool(self.smtp_username and self.smtp_password and self.email_from)
+
+    @property
+    def default_recipients(self) -> list[str]:
+        return [a.strip() for a in (self.email_to or "").split(",") if a.strip()]
+
+    @property
     def email_configured(self) -> bool:
-        return bool(self.smtp_username and self.smtp_password and self.email_from and self.email_to)
+        """SMTP is set up and a default recipient exists."""
+        return self.smtp_configured and bool(self.default_recipients)
 
 
 @lru_cache

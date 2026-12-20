@@ -67,6 +67,7 @@ export interface Product {
   data_source: string;
   offer_coverage: Capabilities["offer_coverage"];
   coverage_note: string | null;
+  alert_emails: string[];
   attributes: Record<string, unknown>;
   created_at: string;
   monitoring: Monitoring | null;
@@ -210,18 +211,21 @@ export interface Observation {
 }
 
 export type AlertType = "target_price" | "percent_drop" | "cheapest_seller_change" | "seller_unavailable" | "seller_available";
+export type AlertFrequency = "once" | "hourly" | "daily";
 export interface Alert {
   id: number; product_id: number; alert_type: AlertType; scope: "cheapest" | "featured" | "seller" | "variant";
   seller_id: number | null; seller_name: string | null; variant_id: number | null; variant_label: string | null;
-  target_price: Money; drop_percent: Money; is_enabled: boolean; trigger_count: number;
-  last_triggered_at: string | null; created_at: string; state: Record<string, unknown>;
+  target_price: Money; drop_percent: Money; is_enabled: boolean; frequency: AlertFrequency; trigger_count: number;
+  last_triggered_at: string | null; last_notified_at: string | null; created_at: string; state: Record<string, unknown>;
 }
 
 export interface Notification {
   id: number; product_id: number | null; alert_id: number | null; alert_type: AlertType; channel: string;
-  status: "pending" | "sent" | "failed" | "not_configured"; product_title: string; marketplace: string;
+  status: "pending" | "sent" | "failed" | "not_configured"; recipients: string | null; is_reminder: boolean;
+  product_title: string; marketplace: string;
   seller_name: string | null; variant_label: string | null; previous_price: Money; new_price: Money;
   price_difference: Money; percent_change: Money; product_url: string | null; subject: string; body: string;
+  body_html: string | null;
   error: string | null; event_at: string; created_at: string; sent_at: string | null;
 }
 
@@ -236,4 +240,24 @@ export interface Dashboard {
   recent_updates: Product[];
   scheduler: { running: boolean; tick_seconds: number; next_dispatch_at: string | null };
   email_configured: boolean;
+  default_recipient_configured: boolean;
+}
+
+export interface SettingField {
+  name: string;
+  section: "email" | "amazon" | "general";
+  label: string;
+  kind: "text" | "email" | "emails" | "int" | "bool" | "choice" | "url" | "secret";
+  help: string;
+  choices: string[];
+  source: "app" | "env" | "default";
+  env_value_present: boolean;
+  unreadable: boolean;
+  is_set: boolean;
+  value: string | number | boolean | null;
+}
+
+export interface SettingsResponse {
+  fields: SettingField[];
+  status: { email_ready: boolean; default_recipients: string[]; amazon_source: "keepa" | "page" };
 }

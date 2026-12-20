@@ -60,6 +60,10 @@ class RateLimiter:
                                     headers={"Retry-After": str(retry)})
             q.append(now)
 
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
 
 external_fetch_limit = RateLimiter(limit=20, window_seconds=60)
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, LayoutDashboard, LineChart, Package } from "lucide-react";
+import { Bell, LayoutDashboard, LineChart, Package, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cx } from "./ui";
@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/products", label: "Products", icon: Package },
   { href: "/notifications", label: "Notifications", icon: Bell },
+  { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 export function Nav() {

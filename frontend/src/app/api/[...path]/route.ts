@@ -4,7 +4,22 @@ import type { NextRequest } from "next/server";
 
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "host", "content-length"]);
 
+// Changes (settings, alerts, deletes) may only come from this app's own pages, so another website
+// open in the same browser cannot silently change e.g. where alert emails go.
+function crossSite(req: NextRequest): boolean {
+  if (["GET", "HEAD"].includes(req.method)) return false;
+  if (req.headers.get("sec-fetch-site") === "cross-site") return true;
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== req.headers.get("host");
+  } catch {
+    return true;
+  }
+}
+
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  if (crossSite(req)) return Response.json({ detail: "Cross-site request blocked." }, { status: 403 });
   const { path } = await ctx.params;
   const backend = (process.env.BACKEND_URL ?? "http://localhost:8000").replace(/\/$/, "");
   const target = `${backend}/api/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
@@ -31,4 +46,4 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
 }
 
-export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as PUT, proxy as DELETE };

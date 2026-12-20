@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Bell, Crown, ExternalLink, Loader2, Pause, Play, RefreshCw, Square, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, Crown, ExternalLink, Loader2, Mail, Pause, Play, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import {
-  availabilityLabel, dateTime, fulfilmentLabel, humanize, interval, INTERVAL_OPTIONS, money, num, percent, relative,
+  availabilityLabel, dateTime, FREQUENCY_LABEL, fulfilmentLabel, humanize, interval, INTERVAL_OPTIONS, money, num,
+  parseEmails, percent, relative,
 } from "@/lib/format";
-import type { Alert, AlertType, Execution, Monitoring, Observation, OfferRow, Product, VariantRow } from "@/lib/types";
+import type { Alert, AlertFrequency, AlertType, Execution, Monitoring, Observation, OfferRow, Product, VariantRow } from "@/lib/types";
 import { AvailabilityBadge, Badge, Button, cx, EmptyState, ErrorNote, PriceChange, StatusDot } from "./ui";
 
 /* ----------------------------------------------------------------- seller comparison */
@@ -336,6 +337,7 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
   const [scope, setScope] = useState<string>("cheapest");
   const [value, setValue] = useState("");
   const [sellerId, setSellerId] = useState<string>("");
+  const [frequency, setFrequency] = useState<AlertFrequency>("once");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const sellers = Array.from(new Map(offers.filter((o) => o.seller_id).map((o) => [o.seller_id!, o.seller_name ?? o.seller_external_id ?? "Seller"])).entries());
@@ -355,6 +357,7 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
         variant_id: priceAlert && s === "variant" ? Number(id) : null,
         target_price: type === "target_price" ? value : null,
         drop_percent: type === "percent_drop" ? value : null,
+        frequency: type === "cheapest_seller_change" ? "once" : frequency,
       });
       setValue("");
       onChange();
@@ -367,9 +370,15 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
 
   async function toggle(a: Alert) { await api.patch(`/alerts/${a.id}`, { is_enabled: !a.is_enabled }); onChange(); }
   async function remove(a: Alert) { await api.del(`/alerts/${a.id}`); onChange(); }
+  async function changeFrequency(a: Alert, f: AlertFrequency) {
+    setError(null);
+    try { await api.patch(`/alerts/${a.id}`, { frequency: f }); onChange(); }
+    catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
+  }
 
   return (
     <div className="p-5">
+      <RecipientsEditor product={product} onChange={onChange} />
       {alerts.length ? (
         <ul className="mb-5 divide-y divide-line rounded-lg border border-line">
           {alerts.map((a) => (
@@ -384,19 +393,30 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
                 <p className="text-[11px] text-ink-3">
                   {a.seller_name ? `Seller: ${a.seller_name}` : a.variant_label ? `Size ${a.variant_label}` : humanize(a.scope) + " price"}
                   {" · "}fired {a.trigger_count}×{a.last_triggered_at && `, last ${relative(a.last_triggered_at)}`}
-                  {a.alert_type === "target_price" && a.state?.armed === false && " · condition met (waiting for price to rise above target before re-arming)"}
+                  {a.alert_type === "target_price" && a.state?.armed === false && (a.frequency === "once"
+                    ? " · condition met (waiting for price to rise above target before re-arming)"
+                    : " · condition met (reminders continue while it stays at or below target)")}
+                  {a.last_notified_at && a.frequency !== "once" && ` · last email ${relative(a.last_notified_at)}`}
                 </p>
               </div>
+              {a.alert_type === "cheapest_seller_change" ? (
+                <span className="text-[11px] text-ink-3" title="A seller change is a one-off event, so it is emailed once.">Once</span>
+              ) : (
+                <select aria-label="Alert frequency" value={a.frequency} onChange={(e) => changeFrequency(a, e.target.value as AlertFrequency)}
+                  className="h-7 rounded-md border border-line-strong bg-surface-2 px-1.5 text-xs text-ink">
+                  {Object.entries(FREQUENCY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              )}
               <Button size="sm" variant="ghost" onClick={() => toggle(a)}>{a.is_enabled ? "Disable" : "Enable"}</Button>
               <Button size="sm" variant="ghost" onClick={() => remove(a)} aria-label="Delete alert"><Trash2 className="size-3.5" /></Button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mb-4 text-xs text-ink-3">No alerts yet. Alerts email you once when a condition becomes true, not on every check.</p>
+        <p className="mb-4 text-xs text-ink-3">No alerts yet. An alert emails you when its condition becomes true; choose “every hour” or “every day” to keep getting reminders while it stays true.</p>
       )}
 
-      <form onSubmit={create} className="grid gap-3 sm:grid-cols-[1.3fr_0.7fr_1.5fr_auto] sm:items-end">
+      <form onSubmit={create} className="grid gap-3 sm:grid-cols-[1.3fr_0.7fr_1.5fr_1.1fr_auto] sm:items-end">
         <label className="text-xs text-ink-2">Notify me when
           <select value={type} onChange={(e) => setType(e.target.value as AlertType)} className="mt-1 h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink">
             {Object.entries(ALERT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -427,12 +447,98 @@ export function AlertsPanel({ product, alerts, offers, variants, onChange }: {
           </label>
         )}
         {type === "cheapest_seller_change" && <div className="sm:col-span-2" />}
+        <label className="text-xs text-ink-2">Email
+          <select value={type === "cheapest_seller_change" ? "once" : frequency} disabled={type === "cheapest_seller_change"}
+            onChange={(e) => setFrequency(e.target.value as AlertFrequency)}
+            className="mt-1 h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink disabled:opacity-60">
+            {Object.entries(FREQUENCY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
         <Button type="submit" variant="primary" disabled={saving}>Add alert</Button>
       </form>
+      {frequency !== "once" && type !== "cheapest_seller_change" && (
+        <p className="mt-2 text-[11px] text-ink-3">
+          Reminders are sent on monitoring checks, so they can arrive no more often than the check interval
+          {product.monitoring ? ` (currently ${interval(product.monitoring.interval_seconds)})` : ""}. They stop as soon as the condition is no longer true.
+        </p>
+      )}
       {sellerAlert && product.offer_coverage === "featured_offer_only" && (
         <p className="mt-2 text-[11px] text-warn">With featured-offer-only data, a seller losing the Buy Box is not treated as unavailable, so these alerts fire only on reported stock changes.</p>
       )}
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
+    </div>
+  );
+}
+
+function RecipientsEditor({ product, onChange }: { product: Product; onChange: () => void }) {
+  const saved = product.alert_emails ?? [];
+  const [text, setText] = useState(saved.join(", "));
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const parsed = parseEmails(text);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (parsed.invalid.length) return;
+    setBusy("save"); setMsg(null);
+    try {
+      await api.patch(`/products/${product.id}`, { alert_emails: parsed.emails });
+      setEditing(false);
+      onChange();
+    } catch (err) {
+      setMsg({ tone: "err", text: err instanceof ApiError ? err.message : String(err) });
+    } finally { setBusy(null); }
+  }
+
+  async function test() {
+    setBusy("test"); setMsg(null);
+    try {
+      const r = await api.post<{ recipients: string[] }>(`/products/${product.id}/test-email`, {});
+      setMsg({ tone: "ok", text: `Test email sent to ${r.recipients.join(", ")}.` });
+    } catch (err) {
+      setMsg({ tone: "err", text: err instanceof ApiError ? err.message : String(err) });
+    } finally { setBusy(null); }
+  }
+
+  return (
+    <div className="mb-5 rounded-lg border border-line bg-surface-2/40 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 text-sm">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2"><Mail className="size-3.5 text-ink-3" aria-hidden /> Alert emails for this product</p>
+          {!editing && (
+            <p className="mt-1 break-words text-sm">
+              {saved.length ? saved.join(", ") : <span className="text-ink-3">Default recipients (from Settings)</span>}
+            </p>
+          )}
+        </div>
+        {!editing && (
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => { setText(saved.join(", ")); setEditing(true); setMsg(null); }}>Edit</Button>
+            <Button size="sm" variant="ghost" onClick={test} disabled={busy !== null}>
+              {busy === "test" ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Send className="size-3.5" aria-hidden />} Send test
+            </Button>
+          </div>
+        )}
+      </div>
+      {editing && (
+        <form onSubmit={save} className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
+          <div className="flex-1">
+            <label htmlFor={`emails-${product.id}`} className="sr-only">Alert email addresses</label>
+            <input id={`emails-${product.id}`} value={text} onChange={(e) => setText(e.target.value)} autoFocus
+              placeholder="you@example.com, family@example.com" spellCheck={false} autoComplete="off"
+              className="h-9 w-full rounded-md border border-line-strong bg-surface-2 px-2 text-sm text-ink placeholder:text-ink-3" />
+            <p className={cx("mt-1 text-[11px]", parsed.invalid.length ? "text-warn" : "text-ink-3")}>
+              {parsed.invalid.length ? `Not a valid address: ${parsed.invalid.join(", ")}` : "Comma-separated, up to 10. Leave empty to use the default."}
+            </p>
+          </div>
+          <div className="flex gap-1.5">
+            <Button type="submit" size="sm" variant="primary" disabled={busy !== null || parsed.invalid.length > 0}>Save</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(false); setMsg(null); }}>Cancel</Button>
+          </div>
+        </form>
+      )}
+      {msg && <p className={cx("mt-2 text-xs", msg.tone === "ok" ? "text-down" : "text-up")}>{msg.text}</p>}
     </div>
   );
 }

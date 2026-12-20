@@ -28,11 +28,12 @@ from app.schemas import (
     MonitoringOut,
     PreviewOut,
     ProductOut,
+    ProductUpdateIn,
     RegisterIn,
     RegisterOut,
     UrlIn,
 )
-from app.services import analytics, monitoring, registration
+from app.services import analytics, email_templates, monitoring, registration
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -55,6 +56,7 @@ def register_product(body: RegisterIn, response: Response, c: Container = Depend
         product_id, created = registration.register(
             c.db.session_factory, c.registry, c.cache, body.url,
             interval_seconds=body.interval_seconds, start_monitoring=body.start_monitoring, alert_engine=c.alerts,
+            alert_emails=body.alert_emails,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -104,6 +106,32 @@ def list_products(
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product_detail(product: Product = Depends(get_product), db: Session = Depends(get_db)):
     return product_out(db, product)
+
+
+@router.patch("/{product_id}", response_model=ProductOut)
+def update_product(body: ProductUpdateIn, product: Product = Depends(get_product), db: Session = Depends(get_db)):
+    """Update per-product settings (currently the alert recipient list)."""
+    if body.alert_emails is not None:
+        product.alert_emails = body.alert_emails
+    db.flush()
+    return product_out(db, product)
+
+
+@router.post("/{product_id}/test-email", dependencies=[Depends(external_fetch_limit)])
+def send_test_email(product: Product = Depends(get_product), db: Session = Depends(get_db),
+                    c: Container = Depends(get_container)):
+    """Send a test email to this product's alert recipients (or EMAIL_TO). Not recorded as an alert."""
+    if not c.settings.smtp_configured:
+        raise HTTPException(status_code=409, detail="Email is not configured (SMTP_USERNAME / SMTP_PASSWORD / EMAIL_FROM).")
+    to = c.alerts.recipients_for(product)
+    if not to:
+        raise HTTPException(status_code=409, detail="No recipient: add alert emails to this product or set EMAIL_TO.")
+    subject, body, html = email_templates.build_test_email(db, product, to, c.settings.public_app_url)
+    try:
+        c.alerts.notifier.send(subject, body, to, html=html)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Sending failed: {type(exc).__name__}: {exc}"[:500]) from exc
+    return {"sent": True, "recipients": to}
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -303,7 +331,7 @@ def create_alert(body: AlertIn, product: Product = Depends(get_product), db: Ses
     alert = PriceAlert(
         product_id=product.id, alert_type=body.alert_type, scope=body.scope, seller_id=body.seller_id,
         variant_id=body.variant_id, target_price=body.target_price, drop_percent=body.drop_percent,
-        is_enabled=body.is_enabled, state={},
+        is_enabled=body.is_enabled, frequency=body.frequency, state={},
     )
     db.add(alert)
     db.flush()

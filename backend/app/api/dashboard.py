@@ -63,7 +63,8 @@ def dashboard(db: Session = Depends(get_db), c: Container = Depends(get_containe
             "tick_seconds": c.settings.scheduler_tick_seconds,
             "next_dispatch_at": c.scheduler.next_dispatch_time(),
         },
-        "email_configured": c.settings.email_configured,
+        "email_configured": c.settings.smtp_configured,
+        "default_recipient_configured": bool(c.settings.default_recipients),
     })
 
 

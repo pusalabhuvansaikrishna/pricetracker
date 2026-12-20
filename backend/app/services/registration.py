@@ -94,6 +94,7 @@ def register(
     interval_seconds: int,
     start_monitoring: bool = True,
     alert_engine=None,
+    alert_emails: list[str] | None = None,
 ) -> tuple[int, bool]:
     """Returns (product_id, created). Never registers a product whose data could not be fetched."""
     validate_interval(interval_seconds)
@@ -122,6 +123,7 @@ def register(
                 data_source=caps.data_source,
                 offer_coverage=caps.offer_coverage,
                 coverage_note=caps.coverage_note,
+                alert_emails=list(alert_emails or []),
                 attributes={},
             )
             db.add(product)

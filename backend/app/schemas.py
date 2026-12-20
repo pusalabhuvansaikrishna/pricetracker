@@ -5,11 +5,33 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.config import MIN_MONITOR_INTERVAL_SECONDS
 
 MAX_INTERVAL = 7 * 24 * 3600
+MAX_ALERT_EMAILS = 10
+# Deliberately simple: one address, no display name, no whitespace/commas/newlines (header-safe).
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+
+
+def normalize_emails(values: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in values or []:
+        addr = (raw or "").strip()
+        if not addr:
+            continue
+        if len(addr) > 254 or not _EMAIL_RE.match(addr):
+            raise ValueError(f"Invalid email address: {addr[:80]}")
+        if addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append(addr)
+    if len(out) > MAX_ALERT_EMAILS:
+        raise ValueError(f"At most {MAX_ALERT_EMAILS} alert emails per product")
+    return out
 
 
 class ORM(BaseModel):
@@ -24,6 +46,21 @@ class UrlIn(BaseModel):
 class RegisterIn(UrlIn):
     interval_seconds: int = Field(default=900, ge=MIN_MONITOR_INTERVAL_SECONDS, le=MAX_INTERVAL)
     start_monitoring: bool = True
+    alert_emails: list[str] = Field(default_factory=list)
+
+    @field_validator("alert_emails")
+    @classmethod
+    def _emails(cls, v):
+        return normalize_emails(v)
+
+
+class ProductUpdateIn(BaseModel):
+    alert_emails: list[str] | None = None
+
+    @field_validator("alert_emails")
+    @classmethod
+    def _emails(cls, v):
+        return None if v is None else normalize_emails(v)
 
 
 class MonitorConfigIn(BaseModel):
@@ -35,6 +72,7 @@ class MonitorConfigIn(BaseModel):
 
 AlertType = Literal["target_price", "percent_drop", "cheapest_seller_change", "seller_unavailable", "seller_available"]
 AlertScope = Literal["cheapest", "featured", "seller", "variant"]
+AlertFrequency = Literal["once", "hourly", "daily"]
 
 
 class AlertIn(BaseModel):
@@ -45,6 +83,7 @@ class AlertIn(BaseModel):
     target_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     drop_percent: Decimal | None = Field(default=None, gt=0, lt=100, max_digits=5, decimal_places=2)
     is_enabled: bool = True
+    frequency: AlertFrequency = "once"
 
     @model_validator(mode="after")
     def _check(self):
@@ -58,6 +97,7 @@ class AlertIn(BaseModel):
             self.scope = "seller"
         if self.alert_type == "cheapest_seller_change":
             self.scope = "cheapest"
+            self.frequency = "once"  # a one-off event: there is no ongoing condition to remind about
         if self.scope == "seller" and self.seller_id is None:
             raise ValueError("seller_id is required when scope is 'seller'")
         if self.scope == "variant" and self.variant_id is None:
@@ -67,6 +107,7 @@ class AlertIn(BaseModel):
 
 class AlertUpdateIn(BaseModel):
     is_enabled: bool | None = None
+    frequency: AlertFrequency | None = None
     target_price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     drop_percent: Decimal | None = Field(default=None, gt=0, lt=100, max_digits=5, decimal_places=2)
 
@@ -146,6 +187,7 @@ class ProductOut(BaseModel):
     data_source: str
     offer_coverage: str
     coverage_note: str | None
+    alert_emails: list[str] = Field(default_factory=list)
     attributes: dict
     created_at: datetime
     monitoring: MonitoringOut | None
@@ -231,8 +273,10 @@ class AlertOut(ORM):
     target_price: Decimal | None
     drop_percent: Decimal | None
     is_enabled: bool
+    frequency: str
     trigger_count: int
     last_triggered_at: datetime | None
+    last_notified_at: datetime | None
     created_at: datetime
     state: dict
 
@@ -244,6 +288,8 @@ class NotificationOut(ORM):
     alert_type: str
     channel: str
     status: str
+    recipients: str | None
+    is_reminder: bool = False
     product_title: str
     marketplace: str
     seller_name: str | None
@@ -255,6 +301,7 @@ class NotificationOut(ORM):
     product_url: str | None
     subject: str
     body: str
+    body_html: str | None = None
     error: str | None
     event_at: datetime
     created_at: datetime

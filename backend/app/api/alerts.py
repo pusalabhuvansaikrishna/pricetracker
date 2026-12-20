@@ -35,6 +35,10 @@ def update_alert(alert_id: int, body: AlertUpdateIn, db: Session = Depends(get_d
         alert.drop_percent = body.drop_percent
     if body.is_enabled is not None:
         alert.is_enabled = body.is_enabled
+    if body.frequency is not None:
+        if alert.alert_type == "cheapest_seller_change" and body.frequency != "once":
+            raise HTTPException(status_code=422, detail="cheapest_seller_change alerts are one-off events (frequency 'once')")
+        alert.frequency = body.frequency
     db.flush()
     return alert_out(alert)
 

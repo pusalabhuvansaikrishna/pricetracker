@@ -27,7 +27,9 @@ from app.providers.registry import ProviderRegistry
 FIXTURES = Path(__file__).parent / "fixtures"
 
 # keep tests hermetic regardless of a developer's .env
-for var in ("KEEPA_API_KEY", "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM", "EMAIL_TO", "DATABASE_URL"):
+for var in ("KEEPA_API_KEY", "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM", "EMAIL_TO", "DATABASE_URL",
+            "SMTP_HOST", "SMTP_PORT", "SMTP_USE_STARTTLS", "AMAZON_DATA_SOURCE", "PUBLIC_APP_URL",
+            "SETTINGS_ENCRYPTION_KEY", "DATA_DIR"):
     os.environ.pop(var, None)
 
 
@@ -147,6 +149,7 @@ def settings(tmp_path) -> Settings:
     return Settings(
         _env_file=None,
         database_url=TEST_DATABASE_URL or f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        data_dir=str(tmp_path / "data"),
         scheduler_enabled=False,
         scheduler_tick_seconds=1,
         scheduler_max_workers=2,
@@ -195,3 +198,11 @@ def container(settings, database, registry):
 
 def utc(*args) -> datetime:
     return datetime(*args, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app.api.deps import external_fetch_limit
+
+    external_fetch_limit.reset()
+    yield

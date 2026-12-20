@@ -12,6 +12,10 @@ def test_alembic_upgrade_matches_models(tmp_path):
     cfg = Config("alembic.ini")
     cfg.attributes["database_url"] = url
     command.upgrade(cfg, "head")
-    tables = set(inspect(create_engine(url)).get_table_names())
+    insp = inspect(create_engine(url))
+    tables = set(insp.get_table_names())
     assert set(Base.metadata.tables) <= tables
+    for name, table in Base.metadata.tables.items():
+        db_cols = {c["name"] for c in insp.get_columns(name)}
+        assert set(table.columns.keys()) <= db_cols, f"{name}: missing {set(table.columns.keys()) - db_cols}"
     command.downgrade(cfg, "base")

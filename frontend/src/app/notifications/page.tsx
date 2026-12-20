@@ -19,7 +19,16 @@ const TYPE_LABEL: Record<string, string> = {
 const STATUS_TONE = { sent: "down", failed: "up", pending: "neutral", not_configured: "warn" } as const;
 const STATUS_LABEL = { sent: "Email sent", failed: "Email failed", pending: "Sending", not_configured: "Email not configured" };
 
+/** Renders a stored email. sandbox="" blocks scripts, forms and navigation inside the frame. */
+function EmailFrame({ html, title }: { html: string; title: string }) {
+  return (
+    <iframe title={title} srcDoc={html} sandbox="" referrerPolicy="no-referrer"
+      className="h-[720px] w-full rounded-lg border border-line bg-bg" />
+  );
+}
+
 export default function NotificationsPage() {
+  const [showText, setShowText] = useState(false);
   const [status, setStatus] = useState<"" | "sent" | "failed" | "not_configured">("");
   const [open, setOpen] = useState<number | null>(null);
   const { data, error, loading } = useApi<Notification[]>(`/notifications${status ? `?status=${status}` : ""}`, 20000);
@@ -28,7 +37,7 @@ export default function NotificationsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Notifications</h1>
-        <p className="mt-1 text-sm text-ink-3">Every alert that fired. Each condition notifies once until it resets.</p>
+        <p className="mt-1 text-sm text-ink-3">Every alert that fired, plus reminders for alerts set to repeat while their condition holds.</p>
       </div>
       <Segmented label="Delivery status" value={status} onChange={setStatus}
         options={[{ value: "", label: "All" }, { value: "sent", label: "Sent" }, { value: "failed", label: "Failed" }, { value: "not_configured", label: "Not sent" }]} />
@@ -52,12 +61,14 @@ export default function NotificationsPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge>{TYPE_LABEL[n.alert_type] ?? n.alert_type}</Badge>
                         <Badge tone={STATUS_TONE[n.status]}>{STATUS_LABEL[n.status]}</Badge>
+                        {n.is_reminder && <Badge>Reminder</Badge>}
                         <span className="text-xs text-ink-3">{dateTime(n.event_at)}</span>
                       </div>
                       <p className="mt-1.5 truncate text-sm font-medium">{n.product_title}</p>
                       <p className="text-xs text-ink-3">
                         {n.marketplace}{n.seller_name ? ` · ${n.seller_name}` : ""}{n.variant_label ? ` · Size ${n.variant_label}` : ""}
                       </p>
+                      {n.recipients && <p className="truncate text-xs text-ink-3">To: {n.recipients}</p>}
                     </div>
                     <div className="tabular text-right text-sm">
                       <p><span className="text-ink-3 line-through">{money(n.previous_price)}</span> <span className="font-medium">{money(n.new_price)}</span></p>
@@ -71,7 +82,14 @@ export default function NotificationsPage() {
                   </button>
                   {open === n.id && (
                     <div className="animate-fade-in px-5 pb-4">
-                      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-ink-2">{n.body}</pre>
+                      {n.body_html && !showText
+                        ? <EmailFrame html={n.body_html} title={n.subject} />
+                        : <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-ink-2">{n.body}</pre>}
+                      {n.body_html && (
+                        <button onClick={() => setShowText((v) => !v)} className="mt-2 mr-4 text-xs text-ink-3 hover:text-ink">
+                          {showText ? "Show email" : "Show plain text"}
+                        </button>
+                      )}
                       {n.error && <p className="mt-2 text-xs text-up">{n.error}</p>}
                       {n.product_id && <Link href={`/products/${n.product_id}`} className="mt-2 inline-block text-xs text-ink-2 hover:text-ink">Open product →</Link>}
                     </div>

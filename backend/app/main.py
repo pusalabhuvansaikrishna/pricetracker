@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api import alerts, dashboard, products
+from app.api import settings as settings_api
 from app.config import Settings, get_settings
 from app.container import Container, build_container
 from app.logging_config import configure_logging
@@ -37,6 +38,8 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         c = app.state.container
+        if c.config is not None:
+            c.apply_settings(c.config.effective())  # values saved from the Settings page
         with c.db.session_factory() as db:
             ensure_marketplaces(db, c.registry)
             db.commit()
@@ -55,7 +58,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -78,12 +81,14 @@ def create_app(settings: Settings | None = None, container: Container | None = N
             "status": "ok" if db_ok else "degraded",
             "database": db_ok,
             "scheduler_running": c.scheduler.started,
-            "email_configured": c.settings.email_configured,
+            "email_configured": c.settings.smtp_configured,
+            "default_recipient_configured": bool(c.settings.default_recipients),
         }
         return JSONResponse(status_code=200 if db_ok else 503, content=body)
 
     app.include_router(products.router)
     app.include_router(alerts.router)
     app.include_router(dashboard.router)
+    app.include_router(settings_api.router)
     return app
 

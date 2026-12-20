@@ -126,6 +126,7 @@ def product_out(db: Session, product: Product) -> ProductOut:
         data_source=product.data_source,
         offer_coverage=product.offer_coverage,
         coverage_note=product.coverage_note,
+        alert_emails=list(product.alert_emails or []),
         attributes=product.attributes or {},
         created_at=product.created_at,
         monitoring=monitoring_out(product),

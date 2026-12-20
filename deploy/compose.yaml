@@ -1,0 +1,60 @@
+# Price Tracker — ready-to-run deployment using the prebuilt images from GitHub Container Registry.
+# Nothing is built on this machine. Normally created and started by install.sh / install.ps1.
+#
+#   docker compose up -d          start (or apply changes)
+#   docker compose pull && docker compose up -d   update to the newest images
+#   docker compose down           stop (data is kept in the named volumes)
+#
+# Configuration lives in .env next to this file (the installer generates it). Email and Keepa are
+# configured in the app on the Settings page; values put in .env work too.
+name: pricetracker
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pricetracker
+      POSTGRES_USER: pricetracker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is missing from .env (run the installer again)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pricetracker -d pricetracker"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # No published port: only the backend can reach the database.
+
+  backend:
+    image: ghcr.io/pusalabhuvansaikrishna/pricetracker-backend:${PRICETRACKER_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://pricetracker:${POSTGRES_PASSWORD}@db:5432/pricetracker
+      DATA_DIR: /app/data
+      LOG_JSON: "true"
+    volumes:
+      # Holds the key that encrypts passwords/API keys saved on the Settings page. Keep it.
+      - backend-data:/app/data
+    # No published port: the frontend proxies /api to the backend inside the Docker network.
+
+  frontend:
+    image: ghcr.io/pusalabhuvansaikrishna/pricetracker-frontend:${PRICETRACKER_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      # 127.0.0.1 = only this computer. The app has no login: use 0.0.0.0 (all networks) only on a
+      # network you trust.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PRICETRACKER_PORT:-3000}:3000"
+
+volumes:
+  pgdata:
+  backend-data:

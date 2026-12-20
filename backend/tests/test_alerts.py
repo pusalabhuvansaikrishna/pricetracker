@@ -17,10 +17,12 @@ class FakeNotifier:
         self.sent = []
         self.fail = fail
 
-    def send(self, subject, body):
+    def send(self, subject, body, to, html=None):
         if self.fail:
             raise ConnectionError("smtp down")
         self.sent.append((subject, body))
+        self.html = getattr(self, "html", []) + [html]
+        self.recipients = getattr(self, "recipients", []) + [list(to)]
 
 
 @pytest.fixture
@@ -203,6 +205,208 @@ def test_smtp_notifier_uses_starttls_and_login(monkeypatch, settings):
     monkeypatch.setattr(mod.smtplib, "SMTP", FakeSMTP)
     s = Settings(**{**settings.model_dump(), "smtp_username": "u@gmail.com", "smtp_password": "pw",
                     "email_from": "u@gmail.com", "email_to": "me@x.com"}, _env_file=None)
-    mod.EmailNotifier(s).send("Subj", "Body")
+    mod.EmailNotifier(s).send("Subj", "Body", ["me@x.com"])
     assert events == [("connect", "smtp.gmail.com", 587), ("starttls",), ("login", "u@gmail.com", "pw"),
                       ("send", "me@x.com", "Subj")]
+
+
+# ------------------------------------------------------------------ recipients & reminder frequency
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+
+def set_product_emails(c, pid, emails):
+    with c.db.session_factory() as s:
+        s.get(Product, pid).alert_emails = emails
+        s.commit()
+
+
+def age_last_notification(c, aid, by):
+    with c.db.session_factory() as s:
+        a = s.get(PriceAlert, aid)
+        a.last_notified_at = a.last_notified_at - by
+        s.commit()
+
+
+def test_product_recipients_override_env_default(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 900)
+    pid, _ = register(c, AMZ_URL)
+    set_product_emails(c, pid, ["a@example.com", "b@example.com"])
+    add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"))
+    check(c, pid)
+    n = notes(c)
+    assert len(n) == 1 and n[0].status == "sent" and n[0].recipients == "a@example.com, b@example.com"
+    assert c.alerts.fake.recipients == [["a@example.com", "b@example.com"]]
+
+
+def test_falls_back_to_email_to(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 900)
+    pid, _ = register(c, AMZ_URL)
+    add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"))
+    check(c, pid)
+    assert notes(c)[0].recipients == "me@example.com"
+    assert c.alerts.fake.recipients == [["me@example.com"]]
+
+
+def test_no_recipient_anywhere_is_recorded_not_sent(container, settings, amazon):
+    s = Settings(**{**settings.model_dump(), "smtp_username": "u@example.com", "smtp_password": "pw",
+                    "email_from": "u@example.com", "email_to": None}, _env_file=None)
+    container.alerts = AlertEngine(s, FakeNotifier())
+    seq(amazon, 1200, 900)
+    pid, _ = register(container, AMZ_URL)
+    add_alert(container, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"))
+    check(container, pid)
+    n = notes(container)
+    assert n[0].status == "not_configured" and "No recipient" in n[0].error
+    assert container.alerts.notifier.sent == []
+
+
+def test_once_frequency_never_reminds(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 900, 900)
+    pid, _ = register(c, AMZ_URL)
+    aid = add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"))
+    check(c, pid)
+    age_last_notification(c, aid, timedelta(days=3))
+    check(c, pid)
+    assert len(notes(c)) == 1
+
+
+def test_hourly_reminders_while_condition_holds(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 900, 880, 870, 1100, 1100)
+    pid, _ = register(c, AMZ_URL)
+    aid = add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"),
+                    frequency="hourly")
+    check(c, pid)                      # 900: fires
+    check(c, pid)                      # 880: still true but < 1h since last email -> nothing
+    assert len(notes(c)) == 1
+    age_last_notification(c, aid, timedelta(minutes=59))
+    check(c, pid)                      # 870: due (within grace) -> reminder
+    n = notes(c)
+    assert len(n) == 2 and n[1].is_reminder and n[1].dedup_key == f"alert:{aid}:1:r1"
+    assert n[1].new_price == Decimal("870.00") and n[1].previous_price == Decimal("880.00")
+    assert "Reminder" in n[1].subject and "Still at or below target" in n[1].subject
+    assert "every hour" in n[1].body
+    age_last_notification(c, aid, timedelta(hours=2))
+    check(c, pid)                      # 1100: condition false -> no reminder, deactivates
+    age_last_notification(c, aid, timedelta(hours=2))
+    check(c, pid)
+    assert len(notes(c)) == 2
+    with c.db.session_factory() as s:
+        assert s.get(PriceAlert, aid).state["active"] is False
+
+
+def test_daily_reminder_waits_a_day(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 900, 900, 900)
+    pid, _ = register(c, AMZ_URL)
+    aid = add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"),
+                    frequency="daily")
+    check(c, pid)
+    age_last_notification(c, aid, timedelta(hours=5))
+    check(c, pid)
+    assert len(notes(c)) == 1
+    age_last_notification(c, aid, timedelta(hours=20))
+    check(c, pid)
+    assert len(notes(c)) == 2 and notes(c)[1].is_reminder
+
+
+def test_seller_unavailable_reminders(email_container, amazon):
+    c = email_container
+    amazon.push(
+        amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha"), amazon_offer("B", 1100, name="Beta")]),
+        amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha"), amazon_offer("B", 1100, name="Beta")]),
+        amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha")]),
+        amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha")]),
+        amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha"), amazon_offer("B", 1100, name="Beta")]),
+    )
+    pid, _ = register(c, AMZ_URL)
+    with c.db.session_factory() as s:
+        beta = s.scalar(select(Seller).where(Seller.name == "Beta")).id
+    aid = add_alert(c, pid, alert_type="seller_unavailable", scope="seller", seller_id=beta, frequency="hourly")
+    check(c, pid)                      # baseline: available
+    check(c, pid)                      # Beta gone -> fires
+    age_last_notification(c, aid, timedelta(hours=1))
+    check(c, pid)                      # still gone -> reminder
+    n = notes(c)
+    assert [x.is_reminder for x in n] == [False, True]
+    assert "still unavailable" in n[1].subject
+    age_last_notification(c, aid, timedelta(hours=1))
+    check(c, pid)                      # back -> no reminder
+    assert len(notes(c)) == 2
+
+
+def test_cheapest_seller_change_never_reminds(email_container, amazon):
+    c = email_container
+    amazon.push(amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha")]),
+                amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha")]),
+                amazon_snapshot(offers=[amazon_offer("B", 900, name="Beta")]),
+                amazon_snapshot(offers=[amazon_offer("B", 900, name="Beta")]))
+    pid, _ = register(c, AMZ_URL)
+    aid = add_alert(c, pid, alert_type="cheapest_seller_change", scope="cheapest", frequency="hourly")
+    check(c, pid)                      # baseline
+    check(c, pid)                      # change -> fires
+    age_last_notification(c, aid, timedelta(days=2))
+    check(c, pid)
+    assert len(notes(c)) == 1
+
+
+# ------------------------------------------------------------------ HTML email template
+def test_alert_email_html_has_product_prices_and_buttons(email_container, amazon):
+    c = email_container
+    seq(amazon, 1200, 1500, 950)
+    pid, _ = register(c, AMZ_URL)
+    check(c, pid)  # 1500 -> highest
+    add_alert(c, pid, alert_type="target_price", scope="cheapest", target_price=Decimal("1000"))
+    check(c, pid)  # 950 -> fires
+    html = c.alerts.fake.html[0]
+    n = notes(c)[0]
+    assert n.body_html == html
+    assert "Target price reached" in html and "below your target" in html
+    assert "₹950.00" in html                          # current price
+    assert "₹1,500.00" in html                        # highest tracked
+    assert "Lowest" in html and "Highest" in html
+    assert 'href="https://www.amazon.in/dp/B0TESTASIN"' in html and "View on Amazon India" in html
+    assert f"/products/{pid}" in html and "Price history" in html
+    assert "#0a0a0b" in html and "#34d399" in html    # app palette
+    # plain-text fallback still carries the figures
+    assert "Highest tracked:      ₹1,500.00" in n.body
+
+
+def test_email_html_escapes_marketplace_text():
+    from app.services.email_templates import EmailContent, ProductCard, render_html
+
+    html = render_html(EmailContent(
+        eyebrow="Test", headline="<b>x</b>",
+        product=ProductCard(title='<script>alert(1)</script> "Tee"', marketplace="Myntra",
+                            url="javascript:alert(1)", image_url="javascript:x"),
+        primary_cta=("Go", "javascript:alert(1)"),
+    ), "http://localhost:3000")
+    assert "<script>" not in html and "&lt;script&gt;" in html and "<b>x</b>" not in html
+    assert "javascript:" not in html
+
+
+def test_smtp_sends_html_alternative(monkeypatch, settings):
+    import app.services.notifier as mod
+
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def ehlo(self): pass
+        def starttls(self, context): pass
+        def login(self, u, p): pass
+        def send_message(self, msg): sent.append(msg)
+
+    monkeypatch.setattr(mod.smtplib, "SMTP", FakeSMTP)
+    s = Settings(**{**settings.model_dump(), "smtp_username": "u@gmail.com", "smtp_password": "pw",
+                    "email_from": "u@gmail.com"}, _env_file=None)
+    mod.EmailNotifier(s).send("Subj", "Plain", ["a@x.com", "b@x.com"], html="<p>Rich</p>")
+    msg = sent[0]
+    assert msg["To"] == "a@x.com, b@x.com" and msg.get_content_type() == "multipart/alternative"
+    assert msg.get_body(("plain",)).get_content().strip() == "Plain"
+    assert msg.get_body(("html",)).get_content().strip() == "<p>Rich</p>"

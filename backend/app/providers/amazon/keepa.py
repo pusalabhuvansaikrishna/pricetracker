@@ -34,10 +34,11 @@ class KeepaClient:
         self._seller_cache: OrderedDict[str, str | None] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _call(self, path: str, params: dict) -> dict:
+    def _call(self, path: str, params: dict, *, with_domain: bool = True) -> dict:
+        base = {"key": self._key, "domain": KEEPA_DOMAIN_IN} if with_domain else {"key": self._key}
         resp = self._http.get(
             f"{KEEPA_API_BASE}/{path}",
-            params={"key": self._key, "domain": KEEPA_DOMAIN_IN, **params},
+            params={**base, **params},
             allowed_hosts=KEEPA_HOSTS,
             accept_status=(200, 400, 401, 402, 403, 429),
         )
@@ -58,10 +59,15 @@ class KeepaClient:
         if resp.status_code in (401, 403):
             raise ProviderConfigurationError("Keepa rejected the API key (check KEEPA_API_KEY)")
         if resp.status_code == 402:
-            raise ProviderConfigurationError("Keepa: payment required — the subscription has no API access")
+            raise ProviderConfigurationError("Keepa: payment required — the key is not valid or its subscription has no API access")
         if resp.status_code == 400 or err:
             raise ProviderError(f"Keepa error: {err.get('type', 'bad_request')}: {err.get('message', '')}".strip())
         return data
+
+    def token_status(self) -> KeepaTokenStatus | None:
+        """Validate the key and read the token balance. The token endpoint consumes no tokens."""
+        self._call("token", {}, with_domain=False)
+        return self.last_tokens
 
     def product(self, asin: str) -> dict:
         return self._call(

@@ -15,7 +15,9 @@ COPY alembic ./alembic
 COPY app ./app
 COPY docker-entrypoint.sh .
 
-RUN useradd --create-home --uid 10001 tracker && chmod +x docker-entrypoint.sh
+# /app/data holds the generated settings encryption key; mount a volume there.
+RUN useradd --create-home --uid 10001 tracker && chmod +x docker-entrypoint.sh \
+    && mkdir -p /app/data && chown tracker:tracker /app/data
 USER tracker
 
 EXPOSE 8000

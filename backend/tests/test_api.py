@@ -162,3 +162,35 @@ def test_list_sorting_and_filters(client, amazon, myntra):
     assert [p["marketplace"]["code"] for p in by_price] == ["myntra", "amazon_in"]
     assert len(client.get("/api/products", params={"marketplace": "myntra"}).json()) == 1
     assert len(client.get("/api/products", params={"q": "acme"}).json()) == 1
+
+
+def test_alert_emails_and_frequency_api(client, amazon):
+    amazon.default = lambda ident: amazon_snapshot(offers=[amazon_offer("A", 1000, name="Alpha")])
+    r = client.post("/api/products", json={"url": "https://amazon.in/dp/B0TESTASIN", "alert_emails": ["bad address"]})
+    assert r.status_code == 422
+    r = client.post("/api/products", json={"url": AMZ, "alert_emails": [" a@example.com ", "A@example.com", "b@ex.in"]})
+    assert r.status_code == 201, r.text
+    product = r.json()["product"]
+    pid = product["id"]
+    assert product["alert_emails"] == ["a@example.com", "b@ex.in"]  # trimmed, case-insensitive dedupe
+
+    r = client.patch(f"/api/products/{pid}", json={"alert_emails": ["x@example.com\nBcc: evil@example.com"]})
+    assert r.status_code == 422  # header injection rejected
+    r = client.patch(f"/api/products/{pid}", json={"alert_emails": []})
+    assert r.status_code == 200 and r.json()["alert_emails"] == []
+    r = client.patch(f"/api/products/{pid}", json={"alert_emails": [f"u{i}@example.com" for i in range(11)]})
+    assert r.status_code == 422
+
+    r = client.post(f"/api/products/{pid}/alerts", json={"alert_type": "target_price", "target_price": "900",
+                                                         "frequency": "daily"})
+    assert r.status_code == 201 and r.json()["frequency"] == "daily"
+    aid = r.json()["id"]
+    assert client.patch(f"/api/alerts/{aid}", json={"frequency": "hourly"}).json()["frequency"] == "hourly"
+    assert client.patch(f"/api/alerts/{aid}", json={"frequency": "weekly"}).status_code == 422
+
+    r = client.post(f"/api/products/{pid}/alerts", json={"alert_type": "cheapest_seller_change", "frequency": "hourly"})
+    assert r.status_code == 201 and r.json()["frequency"] == "once"
+    assert client.patch(f"/api/alerts/{r.json()['id']}", json={"frequency": "daily"}).status_code == 422
+
+    r = client.post(f"/api/products/{pid}/test-email")
+    assert r.status_code == 409 and "not configured" in r.json()["detail"]
