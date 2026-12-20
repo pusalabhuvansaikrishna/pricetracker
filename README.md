@@ -57,6 +57,35 @@ Restarting the frontend does not affect monitoring. Restarting the backend resum
 
 Ports are bound to `127.0.0.1`. The app has **no authentication**, so do not expose it to the internet without putting it behind an authenticating reverse proxy.
 
+## Automatic image builds (GitHub Actions → GHCR)
+
+`.github/workflows/build-and-push.yml` builds both images on every push and publishes them to GitHub Container Registry:
+
+```
+ghcr.io/<owner>/<repository>-frontend
+ghcr.io/<owner>/<repository>-backend
+```
+
+| Tag | When |
+|---|---|
+| `latest` | pushes to the default branch |
+| `sha-<commit sha>` | every push |
+| `<branch>` | every branch push |
+| `1.2.3`, `1.2` | pushing a git tag such as `v1.2.3` |
+
+- **Authentication.** The workflow uses the built-in `GITHUB_TOKEN`, so there are no secrets to configure.
+- **Pull requests.** Pull requests build both images to catch broken Dockerfiles, but never push them.
+- **Independent builds.** The frontend and backend build in parallel, so a failure in one does not hide the result of the other.
+- **Caching.** Layers are cached in the GitHub Actions cache, so rebuilds only redo the changed layers.
+
+**First-time setup.** New GHCR packages are **private** by default. To pull without logging in, open the package on GitHub, go to *Package settings*, and set it to *Public*. To keep it private, log in on the machine that pulls the image:
+
+```bash
+echo <a GitHub personal access token with read:packages> | docker login ghcr.io -u <your-github-username> --password-stdin
+docker pull ghcr.io/<owner>/<repository>-backend:latest
+docker pull ghcr.io/<owner>/<repository>-frontend:latest
+```
+
 ## Local development (without Docker)
 
 Backend (Python 3.13):

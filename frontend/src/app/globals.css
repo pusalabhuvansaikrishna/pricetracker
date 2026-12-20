@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme static {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-bg: #0a0a0b;
+  --color-surface: #121214;
+  --color-surface-2: #18181b;
+  --color-surface-3: #202024;
+  --color-line: #26262b;
+  --color-line-strong: #34343a;
+  --color-ink: #ededef;
+  --color-ink-2: #a1a1aa;
+  --color-ink-3: #71717a;
+  --color-accent: #e4e4e7;
+
+  /* price semantics: always paired with an icon + text label */
+  --color-down: #34d399;
+  --color-down-bg: rgb(52 211 153 / 0.1);
+  --color-up: #f87171;
+  --color-up-bg: rgb(248 113 113 / 0.1);
+  --color-flat: #a1a1aa;
+  --color-warn: #fbbf24;
+  --color-warn-bg: rgb(251 191 36 / 0.1);
+
+  /* categorical series (validated, dark steps, fixed order) */
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+  --color-series-4: #d28e05;
+  --color-series-5: #e24d8b;
+  --color-series-6: #0aac23;
+  --color-series-7: #9887ef;
+  --color-series-8: #eb6263;
+
+  --animate-fade-in: fade-in 180ms ease-out;
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-feature-settings: "cv11", "ss01";
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgb(51 140 237 / 0.35);
+}
+
+*:focus-visible {
+  outline: 2px solid #338ced;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
