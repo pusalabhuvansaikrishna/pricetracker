@@ -88,7 +88,7 @@ docker-compose.yml           postgres + backend (runs migrations) + frontend
 | 2 | DB models, Alembic migration, provider interface | ✅ Done. The migration is tested with upgrade and downgrade on SQLite. |
 | 3 | Amazon provider (Keepa + page fallback) | ✅ Page source **verified live**: price, MRP, seller, FBA and free delivery parsed from a real in-stock product; an out-of-stock product detected correctly. Keepa: parser and client tested against a fixture built from Keepa's documented model. **Not verified live, because no `KEEPA_API_KEY` was available.** |
 | 4 | Myntra provider | ✅ **Verified live.** Style 1700944: 5 sizes, 2–3 sellers per size, per-seller prices. Missing products are detected via `pdpData: null`. |
-| 5 | Marketplace detection + registration | ✅ Verified live. Messy URLs normalise to one product, and Flipkart is rejected with a clear message. |
+| 5 | Marketplace detection + registration | ✅ Verified live. Messy URLs normalise to one product, and Flipkart was rejected at this stage (it is now supported, see milestone 13). |
 | 6 | Observations, seller & variant tracking | ✅ Verified live: 17 rows per Myntra check (11 offers + 5 sizes + 1 product row), stored even when prices are unchanged. |
 | 7 | Analytics + history API + charts | ✅ Verified in the browser with headless Edge screenshots. Line colours and tick formatting were fixed after visual review. |
 | 8 | Persistent scheduler | ✅ Verified live: about 1 check per minute per product with no errors. Restart test: after killing the backend for 75 s, the restarted process ran the overdue checks immediately. |
@@ -96,6 +96,8 @@ docker-compose.yml           postgres + backend (runs migrations) + frontend
 | 10 | Frontend dashboard & product details | ✅ Typecheck, lint and production build pass. Pages were rendered against the live backend. |
 | 11 | Docker deployment | ⚠️ Dockerfiles and compose written; `docker compose config` validates. **Images were not built or run: the Docker daemon was not running on the dev machine.** PostgreSQL itself has therefore not been exercised; the suite can target it via `TEST_DATABASE_URL`. |
 | 12 | Tests, docs, verification | ✅ 118 backend tests pass. README written. |
+| 13 | More stores: Flipkart, Decathlon, any store with schema.org data | ✅ Verified live (20 Dec 2026): Flipkart, Decathlon and PUMA India parsed correctly. AJIO, Nykaa, Croma, Meesho and others return 403 and are reported as blocked, not bypassed. Quick-commerce links are refused (location-bound, app-only prices). Private/local addresses refused (SSRF guard). |
+| 14 | Stock alerts, daily summary, deal check, CSV export, bulk add | ✅ Unit and API tests. Stock alerts verified live on a Myntra product. **The daily summary email was rendered and previewed, but no real SMTP send was performed.** |
 
 ### Bugs found and fixed during verification
 - The HTTP client re-decoded already-decompressed bodies, so every gzip response failed. Found in the live test.

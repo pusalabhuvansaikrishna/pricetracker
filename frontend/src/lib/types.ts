@@ -57,6 +57,7 @@ export interface PriceSummary {
 export interface Product {
   id: number;
   marketplace: Marketplace;
+  store_name: string;
   external_id: string;
   title: string;
   brand: string | null;
@@ -94,6 +95,7 @@ export interface OfferPreview {
 
 export interface Preview {
   marketplace: Marketplace;
+  store_name: string;
   external_id: string;
   canonical_url: string;
   title: string;
@@ -261,4 +263,19 @@ export interface SettingField {
 export interface SettingsResponse {
   fields: SettingField[];
   status: { email_ready: boolean; default_recipients: string[]; amazon_source: "keepa" | "page" };
+}
+
+export interface DealInsight {
+  verdict: "unavailable" | "insufficient_data" | "lowest_seen" | "near_low" | "typical" | "above_typical" | "stable";
+  message: string;
+  current_price: string | null;
+  low_30d: string | null;
+  low_90d: string | null;
+  high_90d: string | null;
+  typical_90d: string | null;
+  all_time_low: string | null;
+  vs_typical_percent: string | null;
+  days_with_data: number;
+  tracking_since: string | null;
+  mrp_warning: { previous_mrp: string; current_mrp: string; changed_after: string; message: string } | null;
 }

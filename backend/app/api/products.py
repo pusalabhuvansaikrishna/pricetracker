@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -33,7 +35,7 @@ from app.schemas import (
     RegisterOut,
     UrlIn,
 )
-from app.services import analytics, email_templates, monitoring, registration
+from app.services import analytics, email_templates, insights, monitoring, registration
 from app.services.alerts import AlertEngine
 
 router = APIRouter(prefix="/api/products", tags=["products"])
@@ -162,6 +164,43 @@ def get_variants(product: Product = Depends(get_product), db: Session = Depends(
 @router.get("/{product_id}/statistics")
 def get_statistics(product: Product = Depends(get_product), db: Session = Depends(get_db)):
     return exact_json(analytics.product_statistics(db, product))
+
+
+@router.get("/{product_id}/insights")
+def get_insights(product: Product = Depends(get_product), db: Session = Depends(get_db)):
+    """Is the current price a good one, judged only against prices this app has recorded."""
+    return exact_json(insights.deal_insight(db, product))
+
+
+def _csv_cell(value) -> str:
+    """Stringify for CSV, neutralising spreadsheet formula injection from store-supplied text."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+@router.get("/{product_id}/history.csv")
+def export_history_csv(product: Product = Depends(get_product), db: Session = Depends(get_db)):
+    """Every product-level observation as CSV (one row per successful check)."""
+    rows = db.scalars(
+        select(PriceObservation)
+        .where(PriceObservation.product_id == product.id, PriceObservation.scope == "product")
+        .order_by(PriceObservation.observed_at, PriceObservation.id)
+    )
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["observed_at_utc", "price", "mrp", "delivery_charge", "effective_price", "currency",
+                "availability", "seller", "variant", "data_source"])
+    for o in rows:
+        seller = o.seller.name if o.seller and o.seller.name else (o.details or {}).get("seller_name")
+        w.writerow([_csv_cell(v) for v in (
+            o.observed_at.isoformat(), o.price, o.mrp, o.delivery_charge, o.effective_price, o.currency,
+            o.availability, seller, o.variant.label if o.variant else None, o.data_source,
+        )])
+    filename = f"pricetracker-{product.id}-history.csv"
+    return Response(
+        content=buf.getvalue(), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{product_id}/history")

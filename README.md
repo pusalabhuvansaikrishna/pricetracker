@@ -1,6 +1,6 @@
 # Price Tracker
 
-A personal price tracker for **Amazon India** and **Myntra**.
+A personal price tracker for **Amazon India**, **Myntra**, **Flipkart**, **Decathlon India** and most other online stores that publish standard product data.
 
 Paste a product link and the tracker will:
 - detect the marketplace from the link;
@@ -29,6 +29,17 @@ See [PLAN.md](PLAN.md) for the assessment, architecture, data-source evaluation 
 | Amazon India | **Keepa API** (`AMAZON_DATA_SOURCE=keepa`, or `auto` when a key is set) | **All live seller offers** Keepa knows for the ASIN: seller, price, shipping, condition, FBA / merchant, Keepa "last seen" time | A paid Keepa subscription. Put your key in `KEEPA_API_KEY`. |
 | Amazon India | Public product page (`auto` without a key, or `page`) | **Featured (Buy Box) offer only**: price, MRP, seller, fulfilment, delivery | None. Fragile: Amazon may show a CAPTCHA or change its markup. Those checks are recorded as failures and are never bypassed. |
 | Myntra | Public product page (embedded product data, with JSON-LD as a fallback) | **Every size** and every seller Myntra lists for that size: price, MRP, stock | None |
+| Flipkart | Public product page (schema.org JSON-LD) | **Featured offer only**: price, MRP, delivery charge when listed, stock | None. `flipkart.com` product links and `fkrt.it` short links. |
+| Decathlon India | Public product page (schema.org JSON-LD) | Product price and stock (variants when the page lists them) | None |
+| Any other store ("Other store") | Public product page: schema.org `Product` / `ProductGroup` JSON-LD, falling back to Open Graph `product:price` tags | Price, MRP, stock and per-variant prices when the page publishes them | The page must publish structured price data in **INR**. Only public internet addresses are fetched; redirects to other sites are refused. |
+
+**Other stores: what works and what doesn't** (checked 20 Dec 2026 with a plain request, nothing bypassed):
+- **Works:** Flipkart, Decathlon, and brand stores that publish schema.org product data (for example PUMA India). Many Shopify-based Indian D2C brands also publish it.
+- **Blocked by the store:** AJIO, Nykaa, Nykaa Fashion, Croma, Reliance Digital, Meesho, Bewakoof, Lenskart and BigBasket answer automated requests with "403 Forbidden". The app reports this clearly and does **not** try to get around it, so these stores can't be tracked.
+- **No structured price data:** Tata CLiQ, Snapdeal, JioMart and FirstCry render prices with JavaScript only, so the app says "no product data found".
+- **Quick commerce (Blinkit, Zepto, Swiggy Instamart, BigBasket Now, Dunzo):** not supported. Their prices and stock depend on your delivery location and are only available inside a logged-in app session, so there is no public product page to check. Links from these apps are refused with that explanation.
+
+Stores change their sites often; if a store starts blocking or stops publishing price data, checks are recorded as failures (never as a fake price) and the execution log shows why.
 
 The UI always shows which source and coverage apply to a product. When a product uses the featured-offer-only source, the app never claims to track all sellers.
 
@@ -121,7 +132,7 @@ With a [Keepa](https://keepa.com/#!api) API subscription, paste the key in **Set
 ### Step 6: Track something
 
 On the **Dashboard**:
-1. Paste an Amazon.in or Myntra product link.
+1. Paste a product link (Amazon.in, Myntra, Flipkart, Decathlon or another store).
 2. Check the preview, choose how often to check, and optionally enter alert emails.
 3. Click **Confirm & track**.
 
@@ -289,21 +300,25 @@ All settings can also come from environment variables or `.env`. See [.env.examp
 
 ## Using it
 
-1. **Add a product.** Paste a link on the Dashboard or the Products page. Messy links work, including tracking parameters, `amzn.in` short links and "Check this out… https://…" share text. You see a preview first: price, sizes, data coverage and any warnings. Choose an interval and confirm. Pasting a product that is already tracked opens the existing product.
+1. **Add a product.** Paste a link on the Dashboard or the Products page. To add many at once, open **Add several links at once** on the Products page and paste up to 15 links, one per line. Messy links work, including tracking parameters, `amzn.in` short links and "Check this out… https://…" share text. You see a preview first: price, sizes, data coverage and any warnings. Choose an interval and confirm. Pasting a product that is already tracked opens the existing product.
 2. **Product page.** This page shows:
+   - a **Deal check**: whether today's price is the lowest seen, close to the 90-day low, typical or above usual, with the 30-day low, 90-day low, typical (median daily) price and 90-day high. It is based only on prices this app has recorded and says "Gathering data" until there are at least 3 days of history. It also warns when the listed MRP went up without the selling price dropping, a common way to make a discount look bigger;
    - current, all-time and average prices, and the change since the previous observation;
    - an interactive chart for 24H / 7D / 30D / 90D / All, as Overall, By seller or By size;
    - the Amazon seller comparison table, which you can sort and in which the cheapest offer is highlighted;
    - the Myntra size selector, where each size has its own price, sellers and history;
    - monitoring controls and alerts;
-   - recent observations and the execution log, which includes failures.
+   - recent observations and the execution log, which includes failures;
+   - **Export CSV**: the full price history (one row per successful check) as a spreadsheet-safe CSV file.
 3. **Monitoring.** You can start, pause, resume, stop, check now, change the interval, and choose which price is the product's headline: the cheapest eligible offer, the featured offer, a specific seller or a specific size. Changes take effect without a restart.
 4. **Alerts:**
    - target price;
    - percentage drop, measured from the highest price since the alert was created or last fired;
    - cheapest seller changed;
    - seller unavailable;
-   - seller available again.
+   - seller available again;
+   - **back in stock**: for the whole product (any size) or for specific sizes you pick; one alert per size;
+   - **out of stock**: the same, the other way round.
 
    Each product has its own **alert emails** (set when adding it, editable on the product page, with a "Send test" button). When the list is empty, `EMAIL_TO` is used.
 
@@ -320,6 +335,8 @@ All settings can also come from environment variables or `.env`. See [.env.examp
    - buttons for the marketplace product page and the price history in the app.
 
    Test emails use the same template. Settings has **Preview the email design**, which shows it without sending anything.
+
+5. **Daily summary email (opt-in).** Turn it on under **Settings → Daily summary**, pick a time and time zone (default 08:00 Asia/Kolkata) and, optionally, the recipients (otherwise `EMAIL_TO`). Once a day it sends one email listing every tracked product: price drops first, then increases, products that went out of stock, and unchanged ones, with the change in rupees and percent and a note when a product hit a new all-time low. Settings also has **Send summary now** and **Preview summary**. It is sent once per day at most, even with several app instances.
 
 ### How prices are calculated
 - **Eligible offer:** in stock, new condition, with a known price.
@@ -341,6 +358,8 @@ GET    /api/products?marketplace=&status=&q=&sort=&order=
 GET    /api/products/{id}            DELETE /api/products/{id}
 GET    /api/products/{id}/offers | variants | statistics | observations | executions
 GET    /api/products/{id}/history?range=24h|7d|30d|90d|all&kind=product|offers|variants
+GET    /api/products/{id}/insights               deal check (based on recorded prices only)
+GET    /api/products/{id}/history.csv            full price history as CSV
 GET    /api/products/{id}/offers/{offer_id}/history
 GET    /api/products/{id}/variants/{variant_id}/history
 POST   /api/products/{id}/monitor/start | pause | resume | stop
@@ -351,6 +370,7 @@ PATCH  /api/alerts/{id}              DELETE /api/alerts/{id}
 PATCH  /api/products/{id}            (alert_emails)
 GET    /api/settings                 PUT /api/settings   (secrets write-only)
 POST   /api/settings/test-email      POST /api/settings/test-keepa
+POST   /api/settings/send-summary    GET  /api/settings/summary-preview
 POST   /api/products/{id}/test-email
 GET    /api/notifications            GET /api/dashboard     GET /api/marketplaces     GET /api/health
 ```
@@ -364,9 +384,11 @@ cd backend
 TEST_DATABASE_URL=postgresql+psycopg://user:pw@localhost:5432/pt_test ../.venv/Scripts/python -m pytest -q
 ```
 
-There are 118 tests covering:
+The tests cover:
 - URL detection, normalisation and safe short-link resolution;
 - the Keepa, Amazon-page and Myntra parsers, using trimmed real page fixtures and a Keepa fixture built from the documented format;
+- the structured-data parser and the Flipkart, Decathlon and "Other store" providers (real trimmed fixtures), including refusal of private / local addresses, cross-site redirects and quick-commerce links;
+- stock alerts, the daily summary and the deal check;
 - observations: unchanged prices, increases, decreases, failures, sellers that disappear and sizes that become unavailable;
 - statistics;
 - the scheduler: the 60 s floor (API, service and DB constraint), dynamic intervals, pause / resume / stop, overlap prevention across instances, backoff, rate-limit deferral and restart recovery;
@@ -378,4 +400,4 @@ No test calls a live marketplace.
 
 ## Adding a marketplace
 
-Implement `MarketplaceProvider` (`backend/app/providers/base.py`): `hosts()`, `identify()`, `canonical_url()`, `capabilities()` and `fetch()`, which returns a `ProductSnapshot` of offers and variants. Then register the provider in `app/container.py`. URL detection, storage, statistics, scheduling, alerts and the UI need no changes.
+Implement `MarketplaceProvider` (`backend/app/providers/base.py`): `hosts()`, `identify()`, `canonical_url()`, `capabilities()` and `fetch()`, which returns a `ProductSnapshot` of offers and variants. Then register the provider in `app/container.py`. For a store whose pages publish schema.org JSON-LD, subclass `StructuredStoreProvider` (`app/providers/structured/provider.py`) instead; Flipkart and Decathlon are small subclasses of it. URL detection, storage, statistics, scheduling, alerts and the UI need no changes.

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ExternalLink, Info, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, ExternalLink, Info, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import {
 } from "@/components/ui";
 import { api } from "@/lib/api";
 import { coverageLabel, dateTime, money, percent, relative } from "@/lib/format";
-import type { Alert, Execution, History, Observation, OfferRow, Product, RangeKey, Statistics, VariantRow } from "@/lib/types";
+import type { Alert, DealInsight, Execution, History, Observation, OfferRow, Product, RangeKey, Statistics, VariantRow } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const RANGES: { value: RangeKey; label: string }[] = [
@@ -29,6 +29,57 @@ function Figure({ label, value, sub, tone }: { label: string; value: string; sub
   );
 }
 
+const ID_LABEL: Record<string, string> = { amazon_in: "ASIN", myntra: "Style", flipkart: "ID", decathlon_in: "ID" };
+
+const VERDICT_TONE: Record<DealInsight["verdict"], "down" | "up" | "warn" | "info" | "neutral"> = {
+  lowest_seen: "down", near_low: "down", typical: "info", above_typical: "up",
+  stable: "neutral", insufficient_data: "neutral", unavailable: "warn",
+};
+const VERDICT_LABEL: Record<DealInsight["verdict"], string> = {
+  lowest_seen: "Lowest seen", near_low: "Good price", typical: "Typical price", above_typical: "Above usual",
+  stable: "No change", insufficient_data: "Gathering data", unavailable: "Unavailable",
+};
+
+function DealInsightCard({ data }: { data: DealInsight }) {
+  const judged = !["insufficient_data", "unavailable"].includes(data.verdict);
+  return (
+    <Card>
+      <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-3">
+          <Sparkles className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium">Deal check</span>
+              <Badge tone={VERDICT_TONE[data.verdict]}>{VERDICT_LABEL[data.verdict]}</Badge>
+            </div>
+            <p className="mt-0.5 text-xs text-ink-2">
+              {data.message}
+              {judged && data.vs_typical_percent !== null && Number(data.vs_typical_percent) !== 0 && (
+                <> {Math.abs(Number(data.vs_typical_percent)).toFixed(1)}% {Number(data.vs_typical_percent) < 0 ? "below" : "above"} the typical price.</>
+              )}
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-3">
+              Based only on prices this app recorded ({data.days_with_data} day{data.days_with_data === 1 ? "" : "s"} in the last 90).
+            </p>
+          </div>
+        </div>
+        {judged && (
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
+            {([["30-day low", data.low_30d], ["90-day low", data.low_90d], ["Typical (90d)", data.typical_90d], ["90-day high", data.high_90d]] as const).map(([k, v]) => (
+              <div key={k}><dt className="text-[11px] text-ink-3">{k}</dt><dd className="tabular font-medium">{money(v)}</dd></div>
+            ))}
+          </dl>
+        )}
+      </div>
+      {data.mrp_warning && (
+        <p className="flex gap-2 border-t border-line px-5 py-2.5 text-xs text-warn">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />{data.mrp_warning.message}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 export function ProductDetail() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -42,6 +93,7 @@ export function ProductDetail() {
   const offers = useApi<{ offers: OfferRow[]; eligibility_note: string; offer_coverage: string }>(`/products/${id}/offers`, 30000);
   const variants = useApi<{ variants: VariantRow[] }>(`/products/${id}/variants`, 30000);
   const alerts = useApi<Alert[]>(`/products/${id}/alerts`);
+  const insight = useApi<DealInsight>(`/products/${id}/insights`, 60000);
   const observations = useApi<Observation[]>(`/products/${id}/observations?limit=15`, 30000);
   const executions = useApi<Execution[]>(showLog ? `/products/${id}/executions?limit=30` : null, 30000);
 
@@ -58,7 +110,7 @@ export function ProductDetail() {
 
   function refreshAll() {
     void product.reload(); void stats.reload(); void offers.reload(); void variants.reload();
-    void alerts.reload(); void observations.reload(); void history.reload();
+    void alerts.reload(); void observations.reload(); void insight.reload(); void history.reload();
     if (showLog) void executions.reload();
   }
 
@@ -86,8 +138,8 @@ export function ProductDetail() {
         <ProductImage src={p.image_url} alt={p.title} size={112} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <MarketplaceBadge code={p.marketplace.code} name={p.marketplace.name} />
-            <span className="text-xs text-ink-3">{isMyntra ? "Style" : "ASIN"} {p.external_id}</span>
+            <MarketplaceBadge code={p.marketplace.code} name={p.store_name || p.marketplace.name} />
+            {ID_LABEL[p.marketplace.code] && <span className="text-xs text-ink-3">{ID_LABEL[p.marketplace.code]} {p.external_id}</span>}
             <Badge tone={p.offer_coverage === "all_offers" ? "info" : "warn"}>{coverageLabel(p.offer_coverage)}</Badge>
             <Badge>{p.data_source}</Badge>
           </div>
@@ -108,7 +160,8 @@ export function ProductDetail() {
           </p>
         </div>
         <div className="flex gap-2 sm:flex-col sm:items-end">
-          <a href={p.url} target="_blank" rel="noopener noreferrer"><Button size="sm"><ExternalLink className="size-3.5" aria-hidden />Open on {p.marketplace.name}</Button></a>
+          <a href={p.url} target="_blank" rel="noopener noreferrer"><Button size="sm"><ExternalLink className="size-3.5" aria-hidden />Open on {p.store_name || p.marketplace.name}</Button></a>
+          <a href={`/api/products/${p.id}/history.csv`} download><Button size="sm"><Download className="size-3.5" aria-hidden />Export CSV</Button></a>
           <Button size="sm" variant="danger" onClick={remove}><Trash2 className="size-3.5" aria-hidden />Delete</Button>
         </div>
       </div>
@@ -119,6 +172,8 @@ export function ProductDetail() {
           <p>{p.coverage_note} {s?.series_note}</p>
         </div>
       )}
+
+      {insight.data && <DealInsightCard data={insight.data} />}
 
       {/* statistics */}
       <Card>
