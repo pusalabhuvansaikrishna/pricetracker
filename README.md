@@ -250,6 +250,19 @@ docker pull ghcr.io/<owner>/<repository>-backend:latest
 docker pull ghcr.io/<owner>/<repository>-frontend:latest
 ```
 
+## Start it locally with one command (no Docker)
+
+Needs **Python 3.11+** and **Node.js** (LTS). From the project folder:
+
+- **Windows:** double-click `start.bat`, or run `.\start.bat`
+- **macOS / Linux:** `./start.sh`
+
+The first run sets everything up: the Python environment, the backend and web packages, the database (SQLite in `backend/data/`) and the web build. That takes a few minutes. Later runs start in a few seconds. The web app is rebuilt only when its code has changed.
+
+The app opens at http://localhost:3000. Press **Ctrl+C** in that window to stop it. Backend logs go to `backend/data/backend.log`.
+
+Options: `-Port 3001 -BackendPort 8001 -NoBrowser -Rebuild` on Windows, or `--port 3001 --backend-port 8001 --no-browser --rebuild` on macOS / Linux.
+
 ## Local development (without Docker)
 
 Backend (Python 3.13):
